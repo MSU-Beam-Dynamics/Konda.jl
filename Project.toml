@@ -1,0 +1,44 @@
+name = "Konda"
+uuid = "d52884b3-9b3a-45f9-963e-36ce0d913fb4"
+version = "0.1.0"
+authors = ["Yue Hao <haoyue@msu.edu>"]
+
+[deps]
+ForwardDiff = "f6369f11-7733-5829-9624-2563aa707210"
+LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
+PolySeries = "6f3fcde8-8165-4326-91a7-f7698485e8a3"
+StaticArrays = "90137ffa-7385-5640-81b9-e52037218182"
+
+[weakdeps]
+Makie = "ee78f7c6-11fb-53f2-987a-cfe4a2b5a57a"
+PlotlyBase = "a03496cd-edff-5a9b-9e67-9cda94a718b5"
+TrackPad = "e7bec244-bd43-46ed-8fec-7dc091d24617"
+
+# PolySeries and TrackPad are not registered yet; they are taken from GitHub.
+[sources]
+PolySeries = {url = "https://github.com/MSU-Beam-Dynamics/PolySeries.jl"}
+TrackPad = {url = "https://github.com/MSU-Beam-Dynamics/TrackPad.jl"}
+
+[extensions]
+KondaMakieExt = "Makie"
+KondaPlotlyBaseExt = "PlotlyBase"
+KondaTrackPadExt = "TrackPad"
+
+[compat]
+ForwardDiff = "0.10, 1"
+LinearAlgebra = "1"
+Makie = "0.24"
+PlotlyBase = "0.8.15, 0.9, 0.10"
+PolySeries = "0.1"
+StaticArrays = "1.9"
+TrackPad = "0.2"
+julia = "1.12"
+
+[extras]
+Makie = "ee78f7c6-11fb-53f2-987a-cfe4a2b5a57a"
+PlotlyBase = "a03496cd-edff-5a9b-9e67-9cda94a718b5"
+Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
+TrackPad = "e7bec244-bd43-46ed-8fec-7dc091d24617"
+
+[targets]
+test = ["Makie", "PlotlyBase", "Test", "TrackPad"]

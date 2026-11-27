@@ -1,0 +1,619 @@
+# Plot-ready results. Each container below holds plain arrays computed from an
+# analysis and knows nothing about a plotting library; the package extensions
+# render them with the engine's own `plot`:
+#
+#   Makie (CairoMakie, GLMakie, WGLMakie)  →  ext/KondaMakieExt.jl
+#   PlotlyBase (and PlotlyJS on top of it) →  ext/KondaPlotlyBaseExt.jl
+#
+# Both engines draw the same figure from the same fields, so the fields are
+# also the way to plot with any other engine.
+
+# Presentation shared by both extensions, so that a method has the same name and
+# colour in every figure and in either engine. Tracking is the reference and is
+# drawn as neutral markers; the linear reference is a muted gray.
+const _METHOD_LABEL = Dict(:linear => "linear", :koopman => "Koopman",
+                           :normal_form => "normal form", :tracking => "tracking (NAFF)")
+const _METHOD_COLOR = Dict(:linear => "#898781", :koopman => "#2a78d6",
+                           :normal_form => "#eb6834", :tracking => "#0b0b0b")
+_method_label(m::Symbol) = get(_METHOD_LABEL, m, string(m))
+_method_color(m::Symbol) = get(_METHOD_COLOR, m, "#6250d6")
+
+# Where series overlap the reference goes behind and Koopman on top; the
+# normal form, which often coincides with Koopman, gets larger markers so that
+# both stay visible.
+const _DRAW_ORDER = Dict(:tracking => 0, :linear => 1, :normal_form => 2, :koopman => 3)
+_draw_order(series) = sort(series; by=s -> get(_DRAW_ORDER, s.method, 4))
+_series_markersize(m::Symbol) = m === :normal_form ? 6 : 4
+
+# Resonance lines are context, so they stay gray: lower orders darker and thicker.
+function _order_style(order::Integer, max_order::Integer)
+    t = max_order <= 1 ? 0.0 : (order - 1) / (max_order - 1)
+    dark, light = (0x52, 0x51, 0x4e), (0xc3, 0xc2, 0xb7)
+    rgb = map((d, l) -> round(Int, (1 - t) * d + t * l), dark, light)
+    return (color="#" * join(string(v; base=16, pad=2) for v in rgb), linewidth=2.0 - 1.25t)
+end
+
+# coordinate names for axis labels: x₁, p₁, x₂, …
+_subscript(j::Integer) = join(Char(0x2080 + d) for d in reverse(digits(j)))
+_coordinate_name(k::Integer) = (isodd(k) ? "x" : "p") * _subscript((k + 1) ÷ 2)
+
+_finite_rows(m::AbstractMatrix) = m[[all(isfinite, r) for r in eachrow(m)], :]
+
+# ---------------------------------------------------------------------------
+# Tunes and invariant quality against amplitude
+
+"""
+    AmplitudeScan
+
+Tunes and invariant quality along a line of starting points, computed by
+[`amplitude_scan`](@ref). Row `i` of every matrix belongs to the starting point
+`amplitude[i] * direction` and column `j` to degree of freedom `j`. Entries
+that were not computed, or whose particle was lost, are `NaN`.
+
+Fields:
+
+- `amplitude`, `direction`, `points` (the starting points, one per row),
+  `linear_tunes`, `nturns`, `navg`;
+- `koopman`, `normal_form`: tunes from [`tunes`](@ref), averaged over the first
+  `navg` turns of the tracked orbit;
+- `tracking`: tunes from NAFF on the tracked orbit ([`tune_naff`](@ref) in the
+  linear normal coordinates);
+- `fluctuation_linear`, `fluctuation_koopman`, `fluctuation_normal_form`:
+  [`invariant_fluctuation`](@ref) along the tracked orbit of the linear
+  `|zⱼ|`, the Koopman `|wⱼ|` and the normal-form `|ζⱼ|`.
+
+After `using CairoMakie` (or another Makie backend), `using PlotlyJS` or
+`using PlotlyBase`, `plot(scan)` draws the tune of every degree of freedom
+against the amplitude above its invariant fluctuation.
+
+# Examples
+
+```julia-repl
+julia> f = henon_map(0.215);
+
+julia> m = TaylorMap(f, 2, 9);
+
+julia> ka = koopman_analysis(m);
+
+julia> scan = amplitude_scan(ka, [0.1, 0.2, 0.3]; map=f, normal_form=normal_form(m))
+AmplitudeScan(3 points along x₁, 1 degree(s) of freedom, amplitude 0.1 … 0.3)
+
+julia> [scan.amplitude scan.koopman scan.tracking]    # Koopman against NAFF
+3×3 Matrix{Float64}:
+ 0.1  0.214669  0.214669
+ 0.2  0.213631  0.213631
+ 0.3  0.211756  0.211755
+
+julia> using CairoMakie                               # or PlotlyJS
+
+julia> plot(scan);
+```
+"""
+struct AmplitudeScan
+    amplitude::Vector{Float64}         # amplitude of each starting point
+    direction::Vector{Float64}         # phase-space direction of the scan (not normalised)
+    points::Matrix{Float64}            # starting points amplitude[i] * direction, one per row
+    linear_tunes::Vector{Float64}      # linear tune of each degree of freedom
+    koopman::Matrix{Float64}           # Koopman tunes, averaged over the first navg turns
+    normal_form::Matrix{Float64}       # normal-form tunes, averaged over the first navg turns
+    tracking::Matrix{Float64}          # NAFF tunes of the tracked orbit
+    fluctuation_linear::Matrix{Float64}       # fluctuation of the linear |zⱼ| along the orbit
+    fluctuation_koopman::Matrix{Float64}      # fluctuation of the Koopman |wⱼ| along the orbit
+    fluctuation_normal_form::Matrix{Float64}  # fluctuation of the normal-form |ζⱼ| along the orbit
+    nturns::Int                        # number of turns tracked
+    navg::Int                          # number of turns the Koopman and normal-form tunes average over
+end
+
+function Base.show(io::IO, s::AmplitudeScan)
+    n = length(s.amplitude)
+    print(io, "AmplitudeScan(", n, " points along ", _direction_name(s.direction),
+          ", ", length(s.linear_tunes), " degree(s) of freedom")
+    n > 0 && print(io, ", amplitude ", minimum(s.amplitude), " … ", maximum(s.amplitude))
+    print(io, ")")
+end
+
+# "x₁" for a coordinate axis, "(0.707, 0, 0.707, 0)" otherwise
+function _direction_name(d::AbstractVector)
+    k = findall(!iszero, d)
+    length(k) == 1 && d[k[1]] == 1 && return _coordinate_name(k[1])
+    g(v) = (r = round(v; sigdigits=3); isinteger(r) ? string(Int(r)) : string(r))
+    return "(" * join((g(v) for v in d), ", ") * ")"
+end
+
+# axis label of the scan coordinate
+_amplitude_label(s::AmplitudeScan) =
+    (n = _direction_name(s.direction); startswith(n, "(") ? "amplitude along " * n : "initial " * n)
+
+"""
+    amplitude_scan(ka, amplitudes; map=ka.map, plane=1, direction=nothing,
+                   normal_form=nothing, nturns=1024, navg=64) -> AmplitudeScan
+
+Track the starting points `a * direction` for every `a` in `amplitudes` with
+`map` and compare, at each point, the amplitude-dependent tunes and invariants
+of the Koopman analysis `ka` (and of `normal_form`, a [`NormalForm`](@ref) of
+the same map, when given) with tracking.
+
+`direction` defaults to the coordinate `x` of degree of freedom `plane`.
+`map` is any callable one-turn map: the exact model function or, for a
+lattice, [`transverse_map`](@ref). The default, the Taylor map of the analysis
+itself, needs no extra input but is only as good as the truncation.
+Each point is tracked for `nturns` turns. The Koopman and normal-form tunes are
+averaged over the first `navg` turns; NAFF and the invariant fluctuations use
+the whole orbit. A point whose orbit leaves the finite numbers is reported as
+lost (`NaN`), and the amplitude `0` gets the linear tunes.
+
+A degree of freedom with no amplitude at the starting point has no tune (its
+entries are `NaN`): to see the cross-detuning `ν₂(x₁)`, give `direction` a
+small component in the second plane, for example `[1, 0, 0.01, 0]`.
+
+Plot the result with `plot(scan)` after loading Makie or PlotlyBase, pass it
+to [`tune_diagram`](@ref) as a footprint, or read its fields directly.
+"""
+function amplitude_scan(ka::KoopmanAnalysis, amplitudes; map=ka.map, plane::Integer=1,
+                        direction=nothing, normal_form::Union{Nothing,NormalForm}=nothing,
+                        nturns::Integer=1024, navg::Integer=64)
+    nv = nvars(ka.map)
+    nd = nv ÷ 2
+    1 <= plane <= nd || throw(ArgumentError("plane must be between 1 and $nd"))
+    dir = direction === nothing ? [k == 2plane - 1 ? 1.0 : 0.0 for k in 1:nv] :
+          collect(Float64, direction)
+    length(dir) == nv || throw(DimensionMismatch("direction must have $nv coordinates"))
+    nturns >= 16 || throw(ArgumentError("nturns must be at least 16 for NAFF"))
+    navg >= 1 || throw(ArgumentError("navg must be positive"))
+    navg = min(Int(navg), nturns + 1)
+    amps = collect(Float64, amplitudes)
+    n = length(amps)
+    nrm = ka.normalization
+    ν0 = collect(nrm.tunes)
+    nanmat() = fill(NaN, n, nd)
+    P = zeros(n, nv)
+    νk, νn, νt = nanmat(), nanmat(), nanmat()
+    fl, fk, fn = nanmat(), nanmat(), nanmat()
+    ws = [eigenfunction(ka, j) for j in 1:nd]
+    for (i, a) in enumerate(amps)
+        x0 = a .* dir
+        P[i, :] = x0
+        if all(iszero, x0)               # the fixed point: the linear limit
+            νk[i, :] = ν0
+            normal_form === nothing || (νn[i, :] = ν0)
+            νt[i, :] = ν0
+            continue
+        end
+        # a degree of freedom that starts at rest has no tune of its own
+        z0 = abs.(to_normal(nrm, x0))
+        active = z0 .> 1e-9 * maximum(z0)
+        orb = orbit(map, x0, nturns)
+        head = view(orb, 1:navg, :)
+        if all(isfinite, head)
+            νk[i, active] = tunes(ka, head)[active]
+            normal_form === nothing || (νn[i, active] = tunes(normal_form, head)[active])
+        end
+        all(isfinite, orb) || continue   # lost: no tracking reference
+        for j in 1:nd
+            active[j] || continue
+            νt[i, j] = tune_naff(orb, nrm, j)
+            fl[i, j] = invariant_fluctuation(x -> to_normal(nrm, x)[j], orb)
+            fk[i, j] = invariant_fluctuation(ws[j], orb)
+            normal_form === nothing ||
+                (fn[i, j] = invariant_fluctuation(x -> normal_coordinates(normal_form, x)[j], orb))
+        end
+    end
+    return AmplitudeScan(amps, dir, P, ν0, νk, νn, νt, fl, fk, fn, Int(nturns), navg)
+end
+
+# ---------------------------------------------------------------------------
+# Phase portrait with invariant contours
+
+"""
+    PhasePortrait
+
+Tracked orbits and contours of an invariant in the phase plane `(xⱼ, pⱼ)` of
+one degree of freedom, computed by [`phase_portrait`](@ref).
+
+Fields: `plane`; the grid `x`, `p` and `values[i, k]`, the invariant at
+`(x[i], p[k])` with every other coordinate zero; `levels`, the contour levels;
+`angle`, the phase `arg f` on the same grid when the observable is complex and
+the angle was requested (otherwise empty); `orbits`, one matrix per orbit with
+the columns `(xⱼ, pⱼ)`; and `label`, the name of the invariant.
+
+`plot(portrait)` draws the orbits as points and the invariant as contour lines,
+over the angle when it is present.
+
+# Examples
+
+```julia-repl
+julia> f = henon_map(0.215);
+
+julia> ka = koopman_analysis(TaylorMap(f, 2, 9));
+
+julia> orbits = [orbit(f, [a, 0.0], 500) for a in (0.1, 0.2, 0.3)];
+
+julia> pp = phase_portrait(ka, orbits)            # contours through each orbit's start
+PhasePortrait(plane 1, 3 orbit(s), 3 contour level(s), grid 201 × 201)
+
+julia> pp.levels                                  # the Koopman action of each orbit
+3-element Vector{Float64}:
+ 0.005101491800811024
+ 0.020924147335437935
+ 0.04876605966738619
+
+julia> phase_portrait(ka, orbits; angle=true)     # also the angle arg w₁
+PhasePortrait(plane 1, 3 orbit(s), 3 contour level(s), grid 201 × 201, with angle)
+
+julia> plot(pp);                                  # with CairoMakie or PlotlyJS loaded
+```
+"""
+struct PhasePortrait
+    plane::Int                         # degree of freedom j whose plane (xⱼ, pⱼ) is shown
+    x::Vector{Float64}                 # grid along xⱼ
+    p::Vector{Float64}                 # grid along pⱼ
+    values::Matrix{Float64}            # invariant at (x[i], p[k]), every other coordinate zero
+    levels::Vector{Float64}            # contour levels, ascending
+    angle::Matrix{Float64}             # phase arg f on the same grid, or empty
+    orbits::Vector{Matrix{Float64}}    # tracked orbits, columns (xⱼ, pⱼ), lost points dropped
+    label::String                      # name of the invariant, for the legend
+end
+
+function Base.show(io::IO, pp::PhasePortrait)
+    print(io, "PhasePortrait(plane ", pp.plane, ", ", length(pp.orbits), " orbit(s), ",
+          length(pp.levels), " contour level(s), grid ", length(pp.x), " × ", length(pp.p),
+          isempty(pp.angle) ? "" : ", with angle", ")")
+end
+
+_orbit_list(::Nothing) = Matrix{Float64}[]
+_orbit_list(o::AbstractMatrix) = [Matrix{Float64}(o)]
+_orbit_list(o::AbstractVector{<:AbstractMatrix}) = [Matrix{Float64}(m) for m in o]
+
+_contour_value(v::Complex) = abs2(v) / 2
+_contour_value(v::Real) = Float64(v)
+
+function _plot_limits(lims, vals, name)
+    lims === nothing || return (Float64(lims[1]), Float64(lims[2]))
+    v = filter(isfinite, vals)
+    isempty(v) && throw(ArgumentError("no orbit to take the $name range from: pass `$name`"))
+    lo, hi = extrema(v)
+    pad = hi > lo ? 0.1 * (hi - lo) : max(abs(hi), 1e-12)
+    return (lo - pad, hi + pad)
+end
+
+# `levels` evenly spaced quantiles of the finite grid values
+function _quantile_levels(values::AbstractMatrix, levels::Integer)
+    v = sort!(filter(isfinite, vec(values)))
+    isempty(v) && return Float64[]
+    return unique([v[clamp(round(Int, q * length(v)), 1, length(v))]
+                   for q in range(0, 1; length=levels + 2)[2:end-1]])
+end
+
+"""
+    phase_portrait(ka, orbits=nothing; plane=1, angle=false, levels=nothing,
+                   xlims=nothing, plims=nothing, n=201) -> PhasePortrait
+    phase_portrait(f, orbits=nothing; plane=1, label="invariant", nv=nothing, …)
+
+Tracked orbits in the phase plane `(xⱼ, pⱼ)` of degree of freedom `plane`
+together with contours of an invariant on the slice through the origin (every
+other coordinate zero), ready for `plot`.
+
+The first form contours the Koopman action `|wⱼ|²/2` ([`invariant`](@ref)`(ka, plane)`).
+The second takes any observable `f` of the phase-space point, such as a
+[`PolyFunction`](@ref), [`approximate_invariant`](@ref)`(ka, j)` or a model
+invariant like [`mcmillan_invariant`](@ref). A complex `f` is treated as an
+action-angle eigenfunction: `|f|²/2` is contoured, and `angle = true` also
+keeps its phase `arg f` for display behind the contours. `nv`, the number of
+phase-space variables, is needed only when neither `f` (a `PolyFunction`) nor
+the orbits tell it.
+
+`orbits` is one orbit or a vector of orbits as returned by [`orbit`](@ref);
+points that are not finite (lost particles) are dropped. By default the
+contour levels are the values of the invariant at the starting points of the
+orbits, projected on the plane, so that each contour should run through its
+orbit; `levels` may instead be a vector of levels or a number of levels. The
+grid has `n × n` points over `xlims × plims`, which default to the extent of
+the orbits. `label` names the invariant in the legend.
+"""
+function phase_portrait(ka::KoopmanAnalysis, orbits=nothing; plane::Integer=1,
+                        label::AbstractString="Koopman invariant", kwargs...)
+    1 <= plane <= length(ka.modes) ||
+        throw(ArgumentError("plane must be between 1 and $(length(ka.modes))"))
+    return phase_portrait(eigenfunction(ka, plane), orbits; plane=plane, label=label,
+                          nv=nvars(ka.map), kwargs...)
+end
+
+function phase_portrait(f, orbits=nothing; plane::Integer=1, angle::Bool=false,
+                        levels=nothing, xlims=nothing, plims=nothing, n::Integer=201,
+                        label::AbstractString="invariant", nv=nothing)
+    orbs = _orbit_list(orbits)
+    nv = nv !== nothing ? Int(nv) :
+         !isempty(orbs) ? size(first(orbs), 2) :
+         f isa PolyFunction ? nvars(f) :
+         throw(ArgumentError("cannot tell the number of phase-space variables: pass `nv`"))
+    1 <= plane <= nv ÷ 2 || throw(ArgumentError("plane must be between 1 and $(nv ÷ 2)"))
+    all(size(o, 2) == nv for o in orbs) ||
+        throw(DimensionMismatch("every orbit must have $nv columns"))
+    n >= 2 || throw(ArgumentError("the grid needs n ≥ 2 points per axis"))
+    cx, cp = 2plane - 1, 2plane
+    inplane = [_finite_rows(o[:, [cx, cp]]) for o in orbs]
+    xl = _plot_limits(xlims, reduce(vcat, (o[:, 1] for o in inplane); init=Float64[]), "xlims")
+    pl = _plot_limits(plims, reduce(vcat, (o[:, 2] for o in inplane); init=Float64[]), "plims")
+    xs = collect(range(xl[1], xl[2]; length=n))
+    ps = collect(range(pl[1], pl[2]; length=n))
+    z = zeros(nv)
+    point(x, p) = (fill!(z, 0); z[cx] = x; z[cp] = p; z)
+    raw = [f(point(x, p)) for x in xs, p in ps]
+    values = _contour_value.(raw)
+    phase = angle && eltype(raw) <: Complex ? Base.angle.(raw) : zeros(0, 0)
+    lv = if levels === nothing && !isempty(inplane)
+        starts = [_contour_value(f(point(o[1, 1], o[1, 2]))) for o in inplane if size(o, 1) > 0]
+        sort!(unique(filter(isfinite, starts)))
+    elseif levels === nothing || levels isa Integer
+        _quantile_levels(values, levels === nothing ? 8 : levels)
+    else
+        sort!(unique(collect(Float64, levels)))
+    end
+    return PhasePortrait(plane, xs, ps, values, lv, phase, inplane, String(label))
+end
+
+# ---------------------------------------------------------------------------
+# Tune diagram
+
+const _ResonanceLine = NamedTuple{(:n, :k, :order, :x, :y),
+                                  Tuple{Vector{Int},Int,Int,NTuple{2,Float64},NTuple{2,Float64}}}
+const _Footprint = NamedTuple{(:method, :tunes),Tuple{Symbol,Matrix{Float64}}}
+
+"""
+    TuneDiagram
+
+The working point in the plane of the two tunes, the resonance lines
+`n₁ν₁ + n₂ν₂ = k` that cross the window, and optional tune footprints,
+computed by [`tune_diagram`](@ref).
+
+Fields: `tunes` (the working point), `xlims`, `ylims`, `max_order`; `lines`,
+named tuples `(n, k, order, x, y)` with the segment endpoints `x = (x₁, x₂)`,
+`y = (y₁, y₂)`, lowest order first, each line counted once at its lowest order;
+and `footprints`, named tuples `(method, tunes)` with one row of tunes per
+point (`NaN` rows mark lost points).
+
+`plot(diagram)` draws the lines, thicker and darker for lower orders, the
+footprints and the working point.
+
+# Examples
+
+```julia-repl
+julia> F = henon_map_4d(0.21, 0.31);
+
+julia> ka = koopman_analysis(TaylorMap(F, 4, 7));
+
+julia> scan = amplitude_scan(ka, 0:0.02:0.1; map=F, direction=[1, 0, 0.01, 0]);
+
+julia> td = tune_diagram(ka; footprint=scan, methods=(:koopman, :tracking))
+TuneDiagram(working point [0.21, 0.31], 5 resonance line(s) up to order 5, 2 footprint(s))
+
+julia> [(l.n, l.k) for l in td.lines]             # n₁ν₁ + n₂ν₂ = k
+5-element Vector{Tuple{Vector{Int64}, Int64}}:
+ ([2, 2], 1)
+ ([3, 1], 1)
+ ([1, -4], -1)
+ ([3, -2], 0)
+ ([5, 0], 1)
+
+julia> tune_diagram([0.21, 0.31]; max_order=3, xlims=(0, 0.5), ylims=(0, 0.5))
+TuneDiagram(working point [0.21, 0.31], 11 resonance line(s) up to order 3, 0 footprint(s))
+
+julia> plot(td);                                  # with CairoMakie or PlotlyJS loaded
+```
+"""
+struct TuneDiagram
+    tunes::Vector{Float64}             # working point (ν₁, ν₂)
+    xlims::NTuple{2,Float64}           # window along ν₁
+    ylims::NTuple{2,Float64}           # window along ν₂
+    max_order::Int                     # highest resonance order |n₁| + |n₂| drawn
+    lines::Vector{_ResonanceLine}      # (n, k, order, x, y): n₁ν₁ + n₂ν₂ = k clipped to the window
+    footprints::Vector{_Footprint}     # (method, tunes): one row of tunes per point, NaN rows lost
+end
+
+function Base.show(io::IO, td::TuneDiagram)
+    print(io, "TuneDiagram(working point ", round.(td.tunes; digits=6), ", ",
+          length(td.lines), " resonance line(s) up to order ", td.max_order, ", ",
+          length(td.footprints), " footprint(s))")
+end
+
+# the segment of n₁x + n₂y = k inside the rectangle, or nothing
+function _clip_line(n1, n2, k, (x0, x1), (y0, y1))
+    pts = NTuple{2,Float64}[]
+    tol = 1e-12 * max(x1 - x0, y1 - y0, 1.0)
+    if n2 != 0
+        for x in (x0, x1)
+            y = (k - n1 * x) / n2
+            y0 - tol <= y <= y1 + tol && push!(pts, (x, clamp(y, y0, y1)))
+        end
+    end
+    if n1 != 0
+        for y in (y0, y1)
+            x = (k - n2 * y) / n1
+            x0 - tol <= x <= x1 + tol && push!(pts, (clamp(x, x0, x1), y))
+        end
+    end
+    length(pts) < 2 && return nothing
+    # the two points farthest apart (corners can appear twice)
+    a, b = pts[1], pts[2]
+    for i in eachindex(pts), j in i+1:length(pts)
+        d = hypot(pts[i][1] - pts[j][1], pts[i][2] - pts[j][2])
+        d > hypot(a[1] - b[1], a[2] - b[2]) && ((a, b) = (pts[i], pts[j]))
+    end
+    hypot(a[1] - b[1], a[2] - b[2]) > tol || return nothing
+    return (a[1], b[1]), (a[2], b[2])
+end
+
+function _resonance_lines(max_order::Integer, xlims, ylims)
+    lines = _ResonanceLine[]
+    (x0, x1), (y0, y1) = xlims, ylims
+    for n1 in -max_order:max_order, n2 in -max_order:max_order
+        ord = abs(n1) + abs(n2)
+        1 <= ord <= max_order || continue
+        (n1 > 0 || (n1 == 0 && n2 > 0)) || continue        # one of each ±n pair
+        corners = (n1 * x0 + n2 * y0, n1 * x1 + n2 * y0, n1 * x0 + n2 * y1, n1 * x1 + n2 * y1)
+        for k in ceil(Int, minimum(corners)):floor(Int, maximum(corners))
+            gcd(gcd(n1, n2), k) == 1 || continue            # drawn at a lower order
+            seg = _clip_line(n1, n2, k, xlims, ylims)
+            seg === nothing || push!(lines, (n=[n1, n2], k=k, order=ord, x=seg[1], y=seg[2]))
+        end
+    end
+    sort!(lines; by=l -> l.order)
+    return lines
+end
+
+_working_point(t::AbstractVector{<:Real}) = collect(Float64, t)
+_working_point(s::AmplitudeScan) = s.linear_tunes
+_working_point(x) = collect(Float64, linear_tunes(x))
+
+_footprint_list(::Nothing) = AmplitudeScan[]
+_footprint_list(s::AmplitudeScan) = [s]
+_footprint_list(v::AbstractVector{AmplitudeScan}) = collect(v)
+_footprint_list(m::AbstractMatrix{<:Real}) = Matrix{Float64}(m)
+
+function _footprints(scans::Vector{AmplitudeScan}, methods)
+    out = _Footprint[]
+    for s in scans
+        length(s.linear_tunes) == 2 ||
+            throw(ArgumentError("a tune footprint needs two degrees of freedom"))
+        for m in methods
+            m in (:koopman, :normal_form, :tracking) || throw(ArgumentError(
+                "footprint method must be :koopman, :normal_form or :tracking, got :$m"))
+            t = getfield(s, m)
+            any(isfinite, t) && push!(out, (method=m, tunes=copy(t)))
+        end
+    end
+    return out
+end
+
+function _footprints(m::Matrix{Float64}, _methods)
+    size(m, 2) == 2 || throw(DimensionMismatch("a footprint matrix needs two columns (ν₁, ν₂)"))
+    return [(method=:footprint, tunes=m)]
+end
+
+"""
+    tune_diagram(x; max_order=5, footprint=nothing, methods=(:koopman,),
+                 xlims=nothing, ylims=nothing) -> TuneDiagram
+
+The resonance lines `n₁ν₁ + n₂ν₂ = k` with `|n₁| + |n₂| ≤ max_order` around a
+working point with two degrees of freedom, and optional tune footprints, ready
+for `plot`.
+
+`x` gives the working point: a tune vector, a [`LinearNormalization`](@ref), a
+[`KoopmanAnalysis`](@ref), a [`NormalForm`](@ref) or an [`AmplitudeScan`](@ref)
+(which is then also the footprint). `footprint` is an `AmplitudeScan`, a vector
+of them (for example scans along `x₁`, `x₂` and the diagonal), or a matrix with
+one row `(ν₁, ν₂)` per point; from a scan, `methods` selects the tunes drawn
+(`:koopman`, `:normal_form`, `:tracking`). The window defaults to the working
+point and footprints with a margin of at least `0.02`; widen it with `xlims`
+and `ylims` to see more resonances.
+
+Tunes keep the signed convention of the package, in `(-1/2, 1/2]`; the set of
+resonance lines is symmetric under `νⱼ → -νⱼ`, so the diagram is correct in any
+window.
+"""
+function tune_diagram(x; max_order::Integer=5, footprint=nothing, methods=(:koopman,),
+                      xlims=nothing, ylims=nothing)
+    wp = _working_point(x)
+    length(wp) == 2 || throw(ArgumentError(
+        "a tune diagram needs two degrees of freedom, got $(length(wp))"))
+    max_order >= 1 || throw(ArgumentError("max_order must be positive"))
+    fsrc = footprint === nothing && x isa AmplitudeScan ? x : footprint
+    fps = _footprints(_footprint_list(fsrc), methods)
+    function window(lims, c)
+        lims === nothing || return (Float64(lims[1]), Float64(lims[2]))
+        v = vcat([wp[c]], (filter(isfinite, f.tunes[:, c]) for f in fps)...)
+        lo, hi = extrema(v)
+        pad = max(0.02, 0.25 * (hi - lo))
+        return (lo - pad, hi + pad)
+    end
+    xl, yl = window(xlims, 1), window(ylims, 2)
+    return TuneDiagram(wp, xl, yl, Int(max_order), _resonance_lines(max_order, xl, yl), fps)
+end
+
+# ---------------------------------------------------------------------------
+# Action and angle along an orbit
+
+const _ActionSeries = NamedTuple{(:method, :angle, :action, :deviation),
+                                 Tuple{Symbol,Vector{Float64},Vector{Float64},Vector{Float64}}}
+
+"""
+    ActionAngle
+
+Action and angle of one degree of freedom along a tracked orbit, from the
+linear normal coordinate and from the nonlinear eigenfunctions, computed by
+[`action_angle`](@ref).
+
+Fields: `plane`, `turns` (the turn number of each point kept) and `series`,
+named tuples `(method, angle, action, deviation)` with `angle = arg f`,
+`action = |f|²/2` and `deviation = action / mean(action) - 1` per turn, for
+`f` the linear `zⱼ` (`:linear`), the Koopman `wⱼ` (`:koopman`) and the
+normal-form `ζⱼ` (`:normal_form`).
+
+`plot(aa)` draws the relative deviation of each action against its angle: a
+flat line for an exact invariant, a curve whose harmonics show the residual
+resonance driving otherwise.
+
+# Examples
+
+```julia-repl
+julia> f = henon_map(0.215);
+
+julia> m = TaylorMap(f, 2, 9);
+
+julia> aa = action_angle(koopman_analysis(m), orbit(f, [0.2, 0.0], 500); normal_form=normal_form(m))
+ActionAngle(plane 1, 501 turns, linear, Koopman, normal form)
+
+julia> [s.method => maximum(abs, s.deviation) for s in aa.series]   # largest relative change
+3-element Vector{Pair{Symbol, Float64}}:
+      :linear => 0.13653857397919877
+     :koopman => 7.875855690175904e-6
+ :normal_form => 7.3514961198561934e-6
+
+julia> plot(aa);                                  # with CairoMakie or PlotlyJS loaded
+```
+"""
+struct ActionAngle
+    plane::Int                         # degree of freedom j
+    turns::Vector{Int}                 # turn number of each point kept
+    series::Vector{_ActionSeries}      # (method, angle, action, deviation), one per method
+end
+
+function Base.show(io::IO, aa::ActionAngle)
+    print(io, "ActionAngle(plane ", aa.plane, ", ", length(aa.turns), " turns, ",
+          join((_method_label(s.method) for s in aa.series), ", "), ")")
+end
+
+"""
+    action_angle(ka, orbit; plane=1, normal_form=nothing, linear=true) -> ActionAngle
+
+Action `|f|²/2` and angle `arg f` along `orbit` (rows are turns, as from
+[`orbit`](@ref)) for the Koopman eigenfunction `wⱼ` of degree of freedom
+`plane`, for the linear normal coordinate `zⱼ` (unless `linear = false`) and
+for the normal-form coordinate `ζⱼ` when `normal_form` is given. Rows that are
+not finite are dropped. Ready for `plot`; the linear action varies far more
+than the nonlinear ones, so `linear = false` shows the residual structure of
+the latter.
+"""
+function action_angle(ka::KoopmanAnalysis, orbit::AbstractMatrix; plane::Integer=1,
+                      normal_form::Union{Nothing,NormalForm}=nothing, linear::Bool=true)
+    1 <= plane <= length(ka.modes) ||
+        throw(ArgumentError("plane must be between 1 and $(length(ka.modes))"))
+    size(orbit, 2) == nvars(ka.map) ||
+        throw(DimensionMismatch("the orbit must have $(nvars(ka.map)) columns"))
+    keep = [i for i in axes(orbit, 1) if all(isfinite, view(orbit, i, :))]
+    rows = [view(orbit, i, :) for i in keep]
+    fs = Pair{Symbol,Any}[]
+    nrm = ka.normalization
+    linear && push!(fs, :linear => (x -> to_normal(nrm, x)[plane]))
+    push!(fs, :koopman => eigenfunction(ka, plane))
+    normal_form === nothing ||
+        push!(fs, :normal_form => (x -> normal_coordinates(normal_form, x)[plane]))
+    series = _ActionSeries[]
+    for (m, f) in fs
+        v = ComplexF64[f(r) for r in rows]
+        J = abs2.(v) ./ 2
+        μ = isempty(J) ? NaN : sum(J) / length(J)
+        push!(series, (method=m, angle=angle.(v), action=J, deviation=J ./ μ .- 1))
+    end
+    return ActionAngle(Int(plane), keep .- first(axes(orbit, 1)), series)
+end

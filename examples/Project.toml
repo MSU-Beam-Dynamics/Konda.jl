@@ -1,0 +1,8 @@
+[deps]
+CairoMakie = "13f3f980-e62b-5c42-98c6-ff1f3baf88f0"
+Konda = "d52884b3-9b3a-45f9-963e-36ce0d913fb4"
+StaticArrays = "90137ffa-7385-5640-81b9-e52037218182"
+
+# Konda from this repository; PolySeries comes from Konda's own [sources].
+[sources]
+Konda = {path = ".."}

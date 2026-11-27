@@ -1,0 +1,58 @@
+# 10 m FODO cell with separated-function dipoles and chromatic sextupoles, in
+# PALS. The same cell as TrackPad's examples/data/fodo.madx, so
+# examples/pals_lattice.jl and examples/madx_lattice.jl print the same numbers.
+PALS:
+  facility:
+    - beginning:
+        kind: BeginningEle
+        ReferenceP:
+          species_ref: electron
+          E_tot_ref: 3.0e9            # total energy [eV]
+
+    - QFH:
+        kind: Quadrupole
+        length: 0.10
+        MagneticMultipoleP:
+          Kn1: 1.414213562373095
+    - QD:
+        kind: Quadrupole
+        length: 0.20
+        MagneticMultipoleP:
+          Kn1: -1.414213562373095
+    - SF:
+        kind: Sextupole
+        length: 0.05
+        MagneticMultipoleP:
+          Kn2: 8.0
+    - SD:
+        inherit: SF
+        MagneticMultipoleP:
+          Kn2: -8.0
+    - B1:
+        kind: Bend
+        length: 3.60
+        BendP:
+          angle_ref: 0.03
+    - B2:
+        inherit: B1
+
+    - DQS:
+        kind: Drift
+        length: 0.05
+    - DQB:
+        kind: Drift
+        length: 0.50
+
+    - fodo:
+        kind: BeamLine
+        periodic: true
+        line: [beginning,
+               QFH, DQS, SF, DQB, B1, DQB, SD, DQS,
+               QD,
+               DQS, SD, DQB, B2, DQB, SF, DQS, QFH]
+
+    - ring:
+        kind: Lattice
+        branches: [fodo]
+
+    - use: ring

@@ -1,0 +1,20 @@
+# Julia environments: the package resolves from Project.toml and its [compat],
+# and examples/Project.toml takes Konda from this repository through [sources].
+# Manifest*.toml also covers the versioned Manifest-v1.12.toml.
+Manifest*.toml
+
+# per-user package preferences
+LocalPreferences.toml
+
+# coverage and allocation tracking
+*.jl.cov
+*.jl.*.cov
+*.jl.mem
+lcov.info
+
+# Jupyter
+.ipynb_checkpoints/
+
+# editors and macOS
+.vscode/
+.DS_Store

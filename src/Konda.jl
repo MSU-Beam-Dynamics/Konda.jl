@@ -1,0 +1,78 @@
+"""
+    Konda
+
+**K**oopman **O**perator for **N**onlinear **D**ynamics in **A**ccelerators.
+
+Konda analyses a nonlinear one-turn map about a fixed point through its Koopman
+operator, the linear operator `(U f)(z) = f(M(z))` acting on observables. The
+map is a truncated Taylor map (built from any Julia function with PolySeries,
+or from a TrackPad lattice), and the Koopman operator is represented on the
+monomial basis. From it the package derives
+
+- Koopman (generalised) eigenfunctions: approximate action-angle variables,
+- amplitude-dependent tunes and approximate invariants,
+- nonlinear normal forms and detuning coefficients,
+- resonance tables and driving terms,
+- frequencies from known or approximate invariants (invariant-flow method),
+- reference tools: tracking, NAFF, and a data-driven (EDMD) Koopman matrix,
+- plot-ready results (amplitude scans, phase portraits, tune diagrams,
+  action-angle plots) that `plot` draws with Makie or PlotlyBase/PlotlyJS.
+
+See the README for a tour.
+"""
+module Konda
+
+using LinearAlgebra
+using StaticArrays
+import PolySeries
+import ForwardDiff
+
+export MonomialBasis, monomials, monomial_index, exponents
+export PolyFunction, TaylorMap, nvars, order, linear_part, constant_part,
+       compose, inverse, restrict, change_coordinates
+export LinearNormalization, linear_normalization, linear_tunes, to_normal, from_normal
+export KoopmanAnalysis, KoopmanMode, koopman_matrix, koopman_analysis,
+       eigenfunction, phase_advance, tune, tunes, action, actions, invariant,
+       chain_function, koopman_residual, KoopmanSubspace, koopman_subspace, JordanForm, jordan_form,
+       approximate_invariants, approximate_invariant
+export NormalForm, normal_form, normal_coordinates, detuning
+export resonance_table, driving_terms
+export orbit, naff, tune_naff, invariant_fluctuation
+export hamiltonian_flow, symplectic_gradient, invariant_flow_tunes
+export edmd_matrix
+export henon_map, henon_map_4d, mcmillan_map, mcmillan_invariant,
+       mcmillan_map_4d, mcmillan_invariants_4d, cubic_map, sextupole_octupole_map
+export AmplitudeScan, amplitude_scan, PhasePortrait, phase_portrait,
+       TuneDiagram, tune_diagram, ActionAngle, action_angle
+
+include("basis.jl")
+include("taylormap.jl")
+include("linear.jl")
+include("koopman.jl")
+include("subspace.jl")
+include("normalform.jl")
+include("resonance.jl")
+include("frequency.jl")
+include("flow.jl")
+include("edmd.jl")
+include("models.jl")
+include("plotdata.jl")      # plot-ready results; rendered by the Makie and PlotlyBase extensions
+
+# Implemented by the TrackPad extension (ext/KondaTrackPadExt.jl).
+"""
+    closed_orbit(lattice, beam; dp=0.0)
+
+Closed orbit of a TrackPad lattice. Available after `using TrackPad`.
+"""
+function closed_orbit end
+
+"""
+    transverse_map(lattice, beam; dp=0.0)
+
+One-turn tracking function of a TrackPad lattice on 4-D deviations from the
+closed orbit. Available after `using TrackPad`.
+"""
+function transverse_map end
+export closed_orbit, transverse_map
+
+end # module
