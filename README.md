@@ -105,7 +105,7 @@ contributors.
 
 ## Plotting
 
-Five functions turn an analysis into a plot-ready result. They need no
+Six functions turn an analysis or a tracking study into a plot-ready result. They need no
 plotting package, and their fields are plain arrays:
 
 | Function | Result | Figure |
@@ -115,6 +115,7 @@ plotting package, and their fields are plain arrays:
 | `tune_diagram(ka; footprint, max_order)` | `TuneDiagram` | resonance lines, the working point and tune footprints |
 | `working_point_diagram(ka; max_order)` | `WorkingPointDiagram` | the distance $\Delta$ of every tune from its nearest resonance, shaded over the tune plane (or drawn along the tune axis), with the working point and its nearest resonances marked: for choosing a working point |
 | `action_angle(ka, orbit; normal_form)` | `ActionAngle` | relative deviation of each action from its mean against its angle along one orbit |
+| `frequency_map(M, points; nturns)` | `FrequencyMap` | frequency map analysis: the change $\log_{10}\lvert\Delta\nu\rvert$ of the NAFF tunes between the two halves of each tracked orbit, over the starting points and in the tune plane with the resonance lines |
 
 Load [Makie](https://docs.makie.org) (with any backend) or
 [PlotlyBase](https://github.com/sglyon/PlotlyBase.jl) /
@@ -178,9 +179,9 @@ only when one of them is loaded.
 | **Frequencies from invariants** | `invariant_flow_tunes`: tunes from one or several invariants by Hamiltonian flows (Danilov's formula and its multi-dimensional extension); `hamiltonian_flow` |
 | **Convergence map** | `convergence_metric`: the invariant torus through a point, iterated in the eigenfunction angles, with its convergence metric $C$ and rotation numbers (Wan and Hao) |
 | **Invariant tori** | `InvariantTorus`: a torus as a Fourier series in its angles, fitted to a function, an orbit or points; `invariant_torus`: the torus solved by Gauss–Newton collocation, through a point or, for the lower-dimensional tori of a resonance, under given conditions; `torus_error`, `torus_deviation` (against tracking), `transverse_growth` (the growth rate of each transverse degree of freedom: elliptic or hyperbolic) |
-| **Reference tools** | `orbit`, `survives`, `dynamic_aperture`, `naff`, `tune_naff`, `invariant_fluctuation`, `edmd_matrix` (data-driven Koopman matrix on the same basis, block upper triangular like the Taylor-map matrix), `fit_invariant` (least-squares invariant over a sample, alone or as high-degree corrections to a square-matrix invariant) |
+| **Reference tools** | `orbit`, `survives`, `dynamic_aperture`, `naff`, `tune_naff` (one plane or several), `tune_difference` (tune differences modulo 1, in $(-1/2, 1/2]$), `lyapunov_exponent` (finite-time, from the tangent map), `invariant_fluctuation`, `edmd_matrix` (data-driven Koopman matrix on the same basis, block upper triangular like the Taylor-map matrix), `fit_invariant` (least-squares invariant over a sample, alone or as high-degree corrections to a square-matrix invariant) |
 | **Models** | `henon_map`, `henon_map_4d`, `sextupole_octupole_map`, `cubic_map`, `mcmillan_map`, `mcmillan_map_4d` and their invariants |
-| **Plotting** | `amplitude_scan`, `phase_portrait`, `tune_diagram`, `working_point_diagram`, `action_angle`: plot-ready results that `plot` draws with Makie or PlotlyBase/PlotlyJS |
+| **Plotting** | `amplitude_scan`, `phase_portrait`, `tune_diagram`, `working_point_diagram`, `action_angle`, `frequency_map`: plot-ready results that `plot` draws with Makie or PlotlyBase/PlotlyJS |
 
 Every exported name has a docstring (`?koopman_analysis`).
 

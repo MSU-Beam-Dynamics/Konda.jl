@@ -10,7 +10,7 @@ module KondaPlotlyBaseExt
 
 using Konda
 using Konda: AmplitudeScan, PhasePortrait, TuneDiagram, WorkingPointDiagram, ActionAngle,
-             _method_color, _method_label, _order_style, _subscript, _amplitude_label,
+             FrequencyMap, _coordinate_name, _method_color, _method_label, _order_style, _subscript, _amplitude_label,
              _draw_order, _series_markersize, _resonance_label, _near_label
 using PlotlyBase
 using PlotlyBase: Plot, Layout, GenericTrace, attr
@@ -347,6 +347,58 @@ function PlotlyBase.Plot(d::WorkingPointDiagram; kwargs...)
     end
     isempty(annotations) || (layout[:annotations] = annotations)
     isempty(shapes) || (layout[:shapes] = shapes)
+    return _finish(traces, layout; kwargs...)
+end
+
+"""
+    Plot(fm::FrequencyMap; layout...)
+
+The diffusion `log₁₀ |Δν|` over the starting grid (when the points form one)
+beside the tunes coloured by it, with the resonance lines; one colour bar for
+both. Hover gives the starting point or the tunes and the diffusion.
+"""
+function PlotlyBase.Plot(fm::FrequencyMap; kwargs...)
+    cmin, cmax = Konda._diffusion_range(fm)
+    traces = GenericTrace[]
+    layout = Layout(hovermode="closest",
+                    legend=attr(orientation="h", x=0.5, xanchor="center", y=-0.15, yanchor="top"))
+    np = fm.grid === nothing ? 1 : 2
+    gap = 0.12
+    w = (1 - gap * (np - 1)) / np
+    cbar = attr(title=attr(text=Konda._DIFFUSION_LABEL, side="right"))
+    if fm.grid !== nothing
+        (c1, c2), (xs, ys) = fm.grid
+        n1, n2 = _coordinate_name(c1), _coordinate_name(c2)
+        layout[:xaxis] = attr(domain=[0, w], anchor="y", title=attr(text="initial " * n1))
+        layout[:yaxis] = attr(anchor="x", title=attr(text="initial " * n2))
+        push!(traces, heatmap(x=xs, y=ys, z=_zrows(fm.diffusion), transpose=false,
+                              colorscale="Viridis", zmin=cmin, zmax=cmax, showscale=true,
+                              colorbar=cbar, name="diffusion",
+                              hovertemplate="$n1 = %{x}<br>$n2 = %{y}<br>log₁₀ |Δν| = %{z:.2f}<extra></extra>"))
+    end
+    xa, ya = "x" * _axname(np), "y" * _axname(np)
+    N = size(fm.tunes, ndims(fm.tunes))
+    T = reshape(fm.tunes, :, N)
+    d = vec(fm.diffusion)
+    kept = isfinite.(d)
+    if N >= 2
+        append!(traces, _resonance_traces(fm.lines, fm.max_order; xaxis=xa, yaxis=ya))
+        x, y, xl, yl = T[kept, 1], T[kept, 2], "ν₁", "ν₂"
+    else
+        c = Konda._tune_coordinate(fm.points)
+        x, y = [p[c] for p in vec(fm.points)][kept], T[kept, 1]
+        xl, yl = "initial " * _coordinate_name(c), "ν₁"
+    end
+    push!(traces, scatter(x=x, y=y, mode="markers", name="tunes", showlegend=false,
+                          xaxis=xa, yaxis=ya,
+                          marker=attr(size=5, color=d[kept], colorscale="Viridis", cmin=cmin,
+                                      cmax=cmax, showscale=np == 1, colorbar=cbar),
+                          customdata=d[kept],
+                          hovertemplate="$xl = %{x:.6f}<br>$yl = %{y:.6f}<br>log₁₀ |Δν| = %{customdata:.2f}<extra></extra>"))
+    layout[Symbol("xaxis", _axname(np))] = attr(domain=[(np - 1) * (w + gap), 1], anchor=ya,
+                                               range=collect(fm.xlims), title=attr(text=xl))
+    layout[Symbol("yaxis", _axname(np))] = attr(anchor=xa, range=collect(fm.ylims),
+                                               title=attr(text=yl))
     return _finish(traces, layout; kwargs...)
 end
 

@@ -1,9 +1,9 @@
 # Tracking, NAFF and EDMD
 
 Konda includes the reference tools needed to check an analysis against the
-map itself: tracking, survival and dynamic aperture, frequency analysis, an
-invariance measure, a Koopman matrix fitted to tracking data, and invariants
-fitted to the map by least squares.
+map itself: tracking, survival and dynamic aperture, frequency analysis and
+frequency maps, Lyapunov exponents, an invariance measure, a Koopman matrix
+fitted to tracking data, and invariants fitted to the map by least squares.
 
 ## Tracking
 
@@ -60,6 +60,22 @@ ka = koopman_analysis(TaylorMap(f, 2, 9))
 tune_naff(orb), tune_naff(orb, ka.normalization, 1)
 ```
 
+With a collection of planes, `tune_naff(orbit, 1:2)` returns the tunes of
+those planes. Tunes are defined modulo 1, and NAFF may return a tune near
+``\pm 1/2`` on either side, so compare tunes with [`tune_difference`](@ref),
+which reduces a difference to ``(-1/2, 1/2]``. Here the vertical tune 0.6135 is
+returned as ``-0.3865``, and the plain difference is off by one:
+
+```@example track
+F = henon_map_4d(0.282, 0.6135)
+ν4 = tune_naff(orbit(F, [0.1, 0.0, 0.1, 0.0], 4096), 1:2)
+ν4, tune_difference(ν4, [0.282, 0.6135]), ν4 .- [0.282, 0.6135]
+```
+
+With one argument `tune_difference(m ⋅ ν)` is the signed distance of a resonance
+combination from the nearest integer, that is from the resonance ``\mathbf
+m\cdot\boldsymbol\nu = n``.
+
 NAFF costs ``O(T^2)`` in the number of turns ``T``, and with the Hann window
 its accuracy improves quickly with ``T``. On a regular orbit like this one,
 NAFF on 64 turns and the Koopman tune averaged over the same 64 turns are both
@@ -71,6 +87,56 @@ needs no tracking at all:
 x0 = orb[1, :]
 tune_naff(orb[1:65, :]) - ν, tune(ka, 1, orb[1:64, :]) - ν, tune(ka, 1, x0) - ν
 ```
+
+## Frequency maps
+
+[`frequency_map`](@ref)`(M, points; nturns)` is frequency map analysis: each
+starting point is tracked for `nturns` turns, the tunes of all planes are taken
+by NAFF on the first and on the second half of the orbit, and their change
+``|\Delta\boldsymbol\nu|`` is recorded as ``\log_{10}|\Delta\boldsymbol\nu|``. On
+a torus the tunes are constant and ``|\Delta\boldsymbol\nu|`` falls fast with the
+number of turns; near a resonance and in a chaotic layer the tunes drift. The
+result keeps the shape of `points`, here a grid of starting points
+``(x, 0, y, 0)``; points lost within `survival` turns (or within `nturns`) are
+`NaN`:
+
+```@example track
+fm = frequency_map(F, [[x, 0.0, y, 0.0] for x in -0.3:0.1:0.3, y in 0.05:0.1:0.45];
+                   nturns = 1024, bound = 5.0, survival = 5000)
+```
+
+```@example track
+round.(fm.diffusion; digits = 1)
+```
+
+`fm.tunes[i, j, :]` are the tunes from the first half of the orbit. Every plane
+must move: a plane at rest, such as ``y = p_y = 0`` here, has no tune, and NAFF
+returns noise for it. [`plot`](@ref plotting-frequency-maps) draws the map over
+the starting points and in the tune plane, with the resonance lines.
+
+## Lyapunov exponents
+
+[`lyapunov_exponent`](@ref)`(M, x0, turns)` carries a tangent vector along the
+orbit with the tangent map of `M` (dual numbers, so any Julia function works)
+and returns its growth per turn, ``\log(|DM^n v|/|v|)/n``. On a torus a tangent
+vector grows only linearly and the exponent falls like ``\log(n)/n``; on a
+chaotic orbit it levels off at a positive value. A vector of turns gives the
+exponent after each of them from a single pass:
+
+```@example track
+ns = [10^2, 10^3, 10^4]
+lyapunov_exponent(f, [0.2, 0.0], ns), log.(ns) ./ ns
+```
+
+```@example track
+survives(f, [0.63, 0.0], 10^4), lyapunov_exponent(f, [0.63, 0.0], ns)
+```
+
+The orbit from ``x = 0.63`` survives ``10^4`` turns, but its exponent stays
+about ten times that of a regular orbit: it lies in the chaotic layer at the
+edge of the stable region, and it is lost before ``10^5`` turns, where the
+exponent becomes `NaN`. `bound` declares an orbit lost as in
+[`survives`](@ref), and `direction` sets the first tangent vector.
 
 ## Invariance: `invariant_fluctuation`
 

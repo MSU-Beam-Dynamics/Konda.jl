@@ -28,8 +28,9 @@ tracking or a normal-form code:
 
 The map is a truncated Taylor map, expanded from any Julia function or computed
 from a [TrackPad.jl](https://github.com/MSU-Beam-Dynamics/TrackPad.jl) lattice.
-Tracking, NAFF, a data-driven (EDMD) Koopman matrix and least-squares fitted
-invariants are included as references, and every result can be drawn with Makie or Plotly.
+Tracking, NAFF, frequency maps, Lyapunov exponents, a data-driven (EDMD)
+Koopman matrix and least-squares fitted invariants are included as references,
+and every result can be drawn with Makie or Plotly.
 
 ## Installation
 

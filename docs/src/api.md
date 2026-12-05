@@ -99,9 +99,11 @@ driving_terms
 orbit
 naff
 tune_naff
+tune_difference
 invariant_fluctuation
 survives
 dynamic_aperture
+lyapunov_exponent
 edmd_matrix
 fit_invariant
 ```
@@ -156,6 +158,8 @@ working_point_diagram
 WorkingPointDiagram
 action_angle
 ActionAngle
+frequency_map
+FrequencyMap
 ```
 
 ## Lattices (TrackPad extension)

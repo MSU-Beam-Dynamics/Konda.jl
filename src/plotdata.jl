@@ -531,6 +531,160 @@ function tune_diagram(x; max_order::Integer=5, footprint=nothing, methods=(:koop
 end
 
 # ---------------------------------------------------------------------------
+# Frequency map
+
+const _DIFFUSION_LABEL = "log₁₀ |Δν|"
+
+"""
+    FrequencyMap
+
+The tunes of a set of starting points and their change along the orbits,
+computed by [`frequency_map`](@ref).
+
+Fields:
+
+- `points`: the starting points, in the shape they were given (a vector, or an
+  array such as a grid);
+- `tunes`: the NAFF tunes over the first half of each orbit, in `(-1/2, 1/2]`,
+  an array of the shape of `points` with one more dimension for the plane
+  (`tunes[i, j, k]` is the tune of plane `k` at the point `points[i, j]`);
+- `diffusion`: `log₁₀(|Δν| + 10⁻¹⁶)`, with `Δν` the change of the tunes from
+  the first half of the orbit to the second, over all planes, in the shape of
+  `points`;
+- `nturns`: the turns tracked;
+- `grid`: when `points` is a matrix of points that vary in one coordinate along
+  each dimension, `((c₁, c₂), (values₁, values₂))`; else `nothing`;
+- `xlims`, `ylims`, `max_order`, `lines`: the window of the first two tunes and
+  the resonance lines in it, as in [`TuneDiagram`](@ref).
+
+Lost points have `NaN` tunes and diffusion. `plot(fm)` draws the diffusion over
+the starting grid (when `grid` is set) and the tunes coloured by it, with the
+resonance lines.
+"""
+struct FrequencyMap{D,E}
+    points::Array{Vector{Float64},D}   # starting points, in the shape given
+    tunes::Array{Float64,E}            # NAFF tunes, first half of each orbit; last dimension: plane
+    diffusion::Array{Float64,D}        # log₁₀(|Δν| + 10⁻¹⁶) between the two halves; NaN if lost
+    nturns::Int                        # turns tracked per point
+    grid::Union{Nothing,Tuple{NTuple{2,Int},NTuple{2,Vector{Float64}}}}  # (coordinates, values) of a 2-D grid
+    xlims::NTuple{2,Float64}           # window along ν₁ (with one plane: along the starting coordinate)
+    ylims::NTuple{2,Float64}           # window along ν₂ (with one plane: along ν₁)
+    max_order::Int                     # highest resonance order drawn
+    lines::Vector{_ResonanceLine}      # resonance lines in the window of (ν₁, ν₂)
+end
+
+function Base.show(io::IO, fm::FrequencyMap)
+    print(io, "FrequencyMap(", length(fm.points), " starting points, ",
+          count(isfinite, fm.diffusion), " kept, ", fm.nturns, " turns, ",
+          size(fm.tunes, ndims(fm.tunes)), " plane(s))")
+end
+
+# the two coordinates and their values when the points form a grid, one coordinate
+# increasing along each dimension of the matrix
+function _point_grid(pts::AbstractArray)
+    (ndims(pts) == 2 && all(>=(2), size(pts))) || return nothing
+    p0 = pts[1, 1]
+    c1 = findfirst(c -> pts[2, 1][c] != p0[c], eachindex(p0))
+    c2 = findfirst(c -> pts[1, 2][c] != p0[c], eachindex(p0))
+    (c1 === nothing || c2 === nothing || c1 == c2) && return nothing
+    xs, ys = [p[c1] for p in pts[:, 1]], [p[c2] for p in pts[1, :]]
+    (issorted(xs) && issorted(ys) && allunique(xs) && allunique(ys)) || return nothing
+    all(pts[i, j][c1] == xs[i] && pts[i, j][c2] == ys[j] for i in axes(pts, 1), j in axes(pts, 2)) ||
+        return nothing
+    return ((c1, c2), (xs, ys))
+end
+
+# with one plane, the tune is drawn against the starting coordinate that varies most
+function _tune_coordinate(pts::AbstractArray{<:AbstractVector})
+    P = reduce(hcat, vec(pts))
+    return argmax([maximum(P[c, :]) - minimum(P[c, :]) for c in axes(P, 1)])
+end
+
+function _padded(v, minpad)
+    w = filter(isfinite, v)
+    isempty(w) && return (-0.5, 0.5)
+    lo, hi = extrema(w)
+    pad = max(minpad, 0.05 * (hi - lo))
+    return (lo - pad, hi + pad)
+end
+
+# whole decades around the finite diffusion values, for the colour scale
+function _diffusion_range(fm::FrequencyMap)
+    v = filter(isfinite, fm.diffusion)
+    isempty(v) && return (-10.0, 0.0)
+    lo, hi = floor(minimum(v)), ceil(maximum(v))
+    return hi > lo ? (lo, hi) : (lo, lo + 1)
+end
+
+"""
+    frequency_map(M, points; nturns=2048, bound=Inf, survival=0, max_order=5,
+                  window=2) -> FrequencyMap
+
+Frequency map analysis of the map `M`: each starting point is tracked for
+`nturns` turns, the tunes of all planes are found by NAFF on the first and the
+second half of the orbit, and their change `Δν` ([`tune_difference`](@ref),
+combined over the planes) measures how far the orbit is from a torus: it is
+small on a regular orbit, where it falls fast with the number of turns (to
+`10⁻¹⁰` and below in a thousand turns or so), larger near resonances and in
+chaotic layers. Every plane must move: a plane at rest (for example `y = p_y = 0`
+of a map that keeps it there) has no tune, and NAFF returns noise for it.
+
+`points` is a vector or an array of starting points (for example a grid
+`[[x, 0, y, 0] for x in xs, y in ys]`), and the result keeps its shape. A point
+is lost (`NaN`) when its orbit leaves `bound` (as in [`survives`](@ref)) within
+the tracked turns, or within `survival` turns when that is longer. `max_order`
+sets the resonance lines drawn by `plot`, and `window` is the NAFF window.
+
+# Examples
+
+```julia-repl
+julia> f = henon_map_4d(0.18, 0.405);
+
+julia> fm = frequency_map(f, [[x, 0, y, 0] for x in -0.03:0.01:0.03, y in 0.01:0.02:0.07]; nturns=1024, bound=1.0)
+FrequencyMap(28 starting points, 16 kept, 1024 turns, 2 plane(s))
+
+julia> fm.tunes[3, 1, :], fm.diffusion[3, 1]       # at (x, y) = (-0.01, 0.01)
+([0.1800569065806445, 0.40508846812958427], -10.089098046453076)
+
+julia> plot(fm);                                     # with CairoMakie or PlotlyJS loaded
+```
+"""
+function frequency_map(M, points::AbstractArray{<:AbstractVector}; nturns::Integer=2048,
+                       bound::Real=Inf, survival::Integer=0, max_order::Integer=5,
+                       window::Integer=2)
+    nturns >= 32 || throw(ArgumentError("nturns must be at least 32"))
+    isempty(points) && throw(ArgumentError("no starting points"))
+    pts = map(p -> collect(Float64, p), points)
+    nv = length(first(pts))
+    (iseven(nv) && all(p -> length(p) == nv, pts)) ||
+        throw(DimensionMismatch("the starting points need the same even number of coordinates"))
+    N, h = nv ÷ 2, nturns ÷ 2
+    tunes = fill(NaN, size(pts)..., N)
+    diffusion = fill(NaN, size(pts))
+    for I in CartesianIndices(pts)
+        z = pts[I]
+        survival > nturns && !survives(M, z, survival; bound=bound) && continue
+        o = orbit(M, z, 2h - 1)
+        all(x -> isfinite(x) && abs(x) <= bound, o) || continue
+        a = tune_naff(view(o, 1:h, :), 1:N; window=window)
+        b = tune_naff(view(o, h+1:2h, :), 1:N; window=window)
+        tunes[I, :] .= a
+        diffusion[I] = log10(norm(tune_difference(a, b)) + 1e-16)
+    end
+    grid = _point_grid(pts)
+    T = reshape(tunes, :, N)
+    if N >= 2
+        xl, yl = _padded(T[:, 1], 0.002), _padded(T[:, 2], 0.002)
+        lines = _resonance_lines(max_order, xl, yl)
+    else
+        c = _tune_coordinate(pts)
+        xl, yl = _padded([p[c] for p in vec(pts)], 0.0), _padded(T[:, 1], 0.002)
+        lines = _ResonanceLine[]
+    end
+    return FrequencyMap(pts, tunes, diffusion, Int(nturns), grid, xl, yl, Int(max_order), lines)
+end
+
+# ---------------------------------------------------------------------------
 # The working point among the resonances
 
 const _NearResonance = NamedTuple{(:n, :k, :order, :distance, :point),

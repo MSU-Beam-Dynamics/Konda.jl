@@ -16,13 +16,13 @@ Each file in `src/` depends only on the files above it:
 | `subspace.jl` | [`koopman_subspace`](@ref) for any eigenvalue; [`jordan_form`](@ref); [`approximate_invariants`](@ref) |
 | `normalform.jl` | [`normal_form`](@ref), order by order |
 | `resonance.jl` | [`resonance_table`](@ref), [`driving_terms`](@ref) |
-| `frequency.jl` | [`orbit`](@ref), [`naff`](@ref), [`tune_naff`](@ref), [`invariant_fluctuation`](@ref), [`survives`](@ref), [`dynamic_aperture`](@ref) |
+| `frequency.jl` | [`orbit`](@ref), [`naff`](@ref), [`tune_naff`](@ref), [`tune_difference`](@ref), [`invariant_fluctuation`](@ref), [`survives`](@ref), [`dynamic_aperture`](@ref), [`lyapunov_exponent`](@ref) |
 | `flow.jl` | Hamiltonian flows of invariants and [`invariant_flow_tunes`](@ref) |
 | `convergence.jl` | [`convergence_metric`](@ref): the torus iteration in the eigenfunction angles |
 | `torus.jl` | [`InvariantTorus`](@ref) and its constructors; [`invariant_torus`](@ref), the Gauss–Newton collocation solver; [`torus_error`](@ref), [`torus_deviation`](@ref), [`transverse_growth`](@ref) |
 | `edmd.jl` | [`edmd_matrix`](@ref); [`fit_invariant`](@ref), the least-squares invariant |
 | `models.jl` | model maps and their invariants |
-| `plotdata.jl` | the plot-ready results and the colours, labels and distance shading both plotting extensions share |
+| `plotdata.jl` | the plot-ready results, including [`frequency_map`](@ref), and the colours, labels and distance shading both plotting extensions share |
 
 The extensions in `ext/` load when their trigger package is loaded:
 

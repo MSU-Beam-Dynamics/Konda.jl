@@ -317,6 +317,68 @@ end
     @test survives(f, [da, 0.0], 2000) && !survives(f, [da + 1.0 / 120 / 2^14, 0.0], 2000)
 end
 
+@testset "tunes, frequency maps and Lyapunov exponents" begin
+    # tune differences modulo 1, in (-1/2, 1/2]
+    @test tune_difference(0.999, 0.001) ≈ -0.002
+    @test tune_difference(0.5) == 0.5 && tune_difference(-0.5) == 0.5 && tune_difference(1.5) == 0.5
+    @test tune_difference([0.28, -0.39], [0.27, 0.6]) ≈ [0.01, 0.01]
+    for d in -3:0.37:3
+        r = tune_difference(d)
+        @test -0.5 < r <= 0.5 && isapprox(d - r, round(d - r); atol=1e-12)
+    end
+    # the tunes of several planes
+    f4 = henon_map_4d(0.282, 0.6135)
+    o = orbit(f4, [0.1, 0.0, 0.1, 0.0], 2048)
+    @test tune_naff(o, 1:2) == [tune_naff(o, 1), tune_naff(o, 2)] == tune_naff(o, (1, 2))
+    nrm = linear_normalization(TaylorMap(f4, 4, 1))
+    @test tune_naff(o, nrm, 1:2) == [tune_naff(o, nrm, 1), tune_naff(o, nrm, 2)]
+
+    # Lyapunov exponents: a hyperbolic linear map, exactly; a rotation; the Hénon map
+    A = [2.0 1.0; 1.0 1.0]
+    v0 = [1.0, 1.0] / sqrt(2)
+    L = lyapunov_exponent(z -> A * z, [1.0, 0.0], [20, 10, 40])
+    @test L ≈ [log(norm(A^n * v0)) / n for n in (20, 10, 40)] rtol = 1e-13
+    @test (40L[3] - 20L[1]) / 20 ≈ log((3 + sqrt(5)) / 2) atol = 1e-12
+    @test lyapunov_exponent(z -> A * z, [1.0, 0.0], 20) == L[1]
+    @test lyapunov_exponent(z -> A * z, [1.0, 0.0], 5; direction=[1, -(1 + sqrt(5)) / 2]) ≈
+          -log((3 + sqrt(5)) / 2) rtol = 1e-9                            # the stable direction
+    s, c = sincos(2π * 0.123)
+    @test abs(lyapunov_exponent(z -> [c * z[1] + s * z[2], -s * z[1] + c * z[2]], [0.3, 0.0], 1000)) < 1e-15
+    f = henon_map(0.205)
+    n = 10^4
+    @test lyapunov_exponent(f, [0.3, 0.0], n) < log(n) / n                # regular
+    @test lyapunov_exponent(f, [0.632, 0.0], n) > 10log(n) / n            # chaotic
+    @test all(isnan, lyapunov_exponent(f, [0.8, 0.0], [10, 10^4]; bound=5.0)[2:2])   # lost
+    @test_throws ArgumentError lyapunov_exponent(f, [0.3, 0.0], 0)
+
+    # frequency map: on a grid, against NAFF on the two halves of each orbit
+    pts = [[x, 0.0, y, 0.0] for x in -0.4:0.2:0.4, y in 0.1:0.2:0.7]
+    fm = frequency_map(f4, pts; nturns=512, bound=5.0, survival=2000)
+    @test size(fm.points) == size(fm.diffusion) == (5, 4) && size(fm.tunes) == (5, 4, 2)
+    @test fm.grid == ((1, 3), ([-0.4, -0.2, 0.0, 0.2, 0.4], [0.1, 0.3, 0.5, 0.7]))
+    for I in CartesianIndices(pts)
+        if survives(f4, pts[I], 2000; bound=5.0)
+            oi = orbit(f4, pts[I], 511)
+            a, b = tune_naff(oi[1:256, :], 1:2), tune_naff(oi[257:512, :], 1:2)
+            @test fm.tunes[I, :] == a
+            @test fm.diffusion[I] == log10(norm(tune_difference(a, b)) + 1e-16)
+        else
+            @test isnan(fm.diffusion[I]) && all(isnan, fm.tunes[I, :])
+        end
+    end
+    @test count(isfinite, fm.diffusion) < length(pts)                     # some are lost
+    @test fm.diffusion[3, 1] < -7                                         # (0, 0.1): regular
+    @test all(t -> fm.xlims[1] < t < fm.xlims[2], filter(isfinite, fm.tunes[:, :, 1]))
+    @test sprint(show, fm) == "FrequencyMap(20 starting points, $(count(isfinite, fm.diffusion)) kept, 512 turns, 2 plane(s))"
+    # a vector of points is no grid; one degree of freedom has no resonance lines
+    @test frequency_map(f4, vec(pts); nturns=64).grid === nothing
+    f1 = frequency_map(f, [[x, 0.0] for x in 0.1:0.1:0.3]; nturns=1024)
+    @test size(f1.tunes) == (3, 1) && isempty(f1.lines)
+    @test f1.tunes[1] ≈ tune_naff(orbit(f, [0.1, 0.0], 511)) atol = 1e-8
+    @test_throws ArgumentError frequency_map(f, [[0.1, 0.0]]; nturns=16)
+    @test_throws DimensionMismatch frequency_map(f, [[0.1, 0.0], [0.1, 0.0, 0.0, 0.0]])
+end
+
 @testset "eigenfunction map and its inverse" begin
     f = henon_map_4d(0.282, 0.6135)
     ka = koopman_analysis(TaylorMap(f, 4, 7))

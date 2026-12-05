@@ -17,10 +17,12 @@ monomial basis. From it the package derives
 - the convergence map: invariant tori iterated in the eigenfunction angles,
 - single invariant tori as Fourier series, solved by Gauss–Newton collocation,
   with their invariance error, deviation from tracking and transverse stability,
-- reference tools: tracking, survival and dynamic aperture, NAFF, and a
-  data-driven (EDMD) Koopman matrix and least-squares fitted invariants,
+- reference tools: tracking, survival and dynamic aperture, NAFF and tune
+  differences modulo 1, finite-time Lyapunov exponents, and a data-driven
+  (EDMD) Koopman matrix and least-squares fitted invariants,
 - plot-ready results (amplitude scans, phase portraits, tune diagrams,
-  action-angle plots) that `plot` draws with Makie or PlotlyBase/PlotlyJS.
+  action-angle plots, frequency maps) that `plot` draws with Makie or
+  PlotlyBase/PlotlyJS.
 
 See the README for a tour.
 """
@@ -42,7 +44,8 @@ export KoopmanAnalysis, KoopmanMode, koopman_matrix, koopman_analysis,
        EigenfunctionMap, eigenfunction_map, from_eigenfunctions
 export NormalForm, normal_form, normal_coordinates, detuning
 export resonance_table, driving_terms
-export orbit, naff, tune_naff, invariant_fluctuation, survives, dynamic_aperture
+export orbit, naff, tune_naff, tune_difference, invariant_fluctuation, survives, dynamic_aperture,
+       lyapunov_exponent
 export convergence_metric
 export InvariantTorus, invariant_torus, torus_error, torus_deviation, transverse_growth
 export hamiltonian_flow, symplectic_gradient, invariant_flow_tunes
@@ -51,7 +54,7 @@ export henon_map, henon_map_4d, mcmillan_map, mcmillan_invariant,
        mcmillan_map_4d, mcmillan_invariants_4d, cubic_map, sextupole_octupole_map
 export AmplitudeScan, amplitude_scan, PhasePortrait, phase_portrait,
        TuneDiagram, tune_diagram, WorkingPointDiagram, working_point_diagram,
-       ActionAngle, action_angle
+       ActionAngle, action_angle, FrequencyMap, frequency_map
 
 include("basis.jl")
 include("taylormap.jl")

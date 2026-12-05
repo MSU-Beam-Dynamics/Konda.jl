@@ -68,12 +68,28 @@ end
 
 """
     tune_naff(orbit, plane=1; window=2) -> Float64
+    tune_naff(orbit, planes; window=2) -> Vector{Float64}
     tune_naff(orbit, n::LinearNormalization, plane=1; window=2)
+    tune_naff(orbit, n::LinearNormalization, planes; window=2)
 
 Tune of one plane from a tracked orbit (rows are turns), using the signal
 `x - i p` of that plane, or the linear normal coordinate when a normalisation
 is given (recommended for lattices, where `x - i p` is not a pure rotation).
-The sign follows the convention of [`LinearNormalization`](@ref).
+The sign follows the convention of [`LinearNormalization`](@ref): tunes are in
+`(-1/2, 1/2]`. With a collection of `planes`, for example `1:2`, the tunes of
+those planes; `1:size(orbit, 2) ÷ 2` gives all of them. Compare tunes with
+[`tune_difference`](@ref), which takes care of the wrapping modulo 1.
+
+# Examples
+
+```julia-repl
+julia> o = orbit(henon_map_4d(0.282, 0.6135), [0.1, 0.0, 0.1, 0.0], 4096);
+
+julia> tune_naff(o, 1:2)
+2-element Vector{Float64}:
+  0.28382514409758686
+ -0.38658633147234467
+```
 """
 function tune_naff(orbit::AbstractMatrix, plane::Integer=1; window::Integer=2)
     return naff(complex.(orbit[:, 2plane-1], -orbit[:, 2plane]); window=window)
@@ -83,6 +99,111 @@ function tune_naff(orbit::AbstractMatrix, n::LinearNormalization, plane::Integer
     row = n.Vinv[2plane-1, :]
     return naff([sum(row[k] * orbit[i, k] for k in eachindex(row)) for i in axes(orbit, 1)];
                 window=window)
+end
+
+const _Planes = Union{AbstractVector{<:Integer},Tuple{Vararg{Integer}}}
+
+tune_naff(orbit::AbstractMatrix, planes::_Planes; window::Integer=2) =
+    [tune_naff(orbit, j; window=window) for j in planes]
+
+tune_naff(orbit::AbstractMatrix, n::LinearNormalization, planes::_Planes; window::Integer=2) =
+    [tune_naff(orbit, n, j; window=window) for j in planes]
+
+"""
+    tune_difference(a, b=0)
+
+The difference `a - b` of two tunes, or of two vectors of tunes element by
+element, reduced to `(-1/2, 1/2]`. Tunes are defined modulo 1, so `0.999` and
+`0.001` are `0.002` apart, not `0.998`, and NAFF can return a tune near `±1/2`
+on either side. With one argument, the signed distance of `a` from the nearest
+integer: for a resonance combination `m ⋅ ν`, the distance from the resonance
+`m ⋅ ν = n`.
+
+# Examples
+
+```julia-repl
+julia> tune_difference(0.999, 0.001)
+-0.0020000000000000018
+
+julia> tune_difference([0.28, -0.39], [0.27, 0.6])
+2-element Vector{Float64}:
+ 0.010000000000000009
+ 0.010000000000000009
+
+julia> tune_difference(0.18 + 2 * 0.405)          # 0.01 below νx + 2νy = 1
+-0.010000000000000009
+```
+"""
+tune_difference(a, b=0) = _wrap_tune.(a .- b)
+
+_wrap_tune(d::Real) = d - ceil(d - 1 / 2)           # into (-1/2, 1/2]
+
+# tag of the dual numbers that carry the tangent vector in lyapunov_exponent
+struct _TangentTag end
+
+"""
+    lyapunov_exponent(M, x0, turns; bound=Inf, direction=nothing)
+
+The finite-time Lyapunov exponent of the orbit of the map `M` from `x0`: the
+growth of a tangent vector `v`, `log(|DMⁿ(x0) v| / |v|) / n` per turn, after
+`n = turns` turns (a number), or after every `n` in a collection `turns` from a
+single pass (a vector). The tangent vector `direction`, by default with all
+components equal, is carried along the orbit by the tangent map (dual numbers,
+as in ForwardDiff) and renormalised every turn, so it does not overflow; after a
+few turns it points along the most unstable direction, and the exponent is the
+largest one.
+
+On a regular orbit, on a torus, a tangent vector grows only linearly, from the
+shear of the tori, so the exponent falls like `log(n)/n`. On a chaotic orbit it
+levels off at a positive value. An orbit that is lost (not finite, or a
+coordinate beyond `bound`, as in [`survives`](@ref)) gives `NaN` from the turn it
+is lost on.
+
+# Examples
+
+```julia-repl
+julia> f = henon_map(0.205);
+
+julia> lyapunov_exponent(f, [0.3, 0.0], [10^2, 10^3, 10^4])      # regular: about log(n)/n
+3-element Vector{Float64}:
+ 0.02366527305427977
+ 0.002542302435584031
+ 0.0005749738097752183
+
+julia> lyapunov_exponent(f, [0.632, 0.0], [10^2, 10^3, 10^4])    # chaotic, near the separatrix
+3-element Vector{Float64}:
+ 0.056623412591513204
+ 0.021218122190731607
+ 0.021453992498770266
+
+julia> lyapunov_exponent(z -> [2z[1] + z[2], z[1] + z[2]], [1.0, 0.0], 50), log((3 + sqrt(5)) / 2)
+(0.9618813435032244, 0.9624236501192069)
+```
+"""
+function lyapunov_exponent(M, x0::AbstractVector, turns; bound::Real=Inf, direction=nothing)
+    ns = turns isa Integer ? [Int(turns)] : collect(Int, turns)
+    all(>=(1), ns) || throw(ArgumentError("turns must be positive"))
+    x = collect(float.(x0))
+    v = direction === nothing ? fill(1 / sqrt(length(x)), length(x)) : collect(float.(direction))
+    length(v) == length(x) || throw(DimensionMismatch("direction needs $(length(x)) components"))
+    v ./= norm(v)
+    out = fill(NaN, length(ns))
+    order = sortperm(ns)
+    s, k = 0.0, 1
+    for n in 1:maximum(ns; init=0)
+        y = M(ForwardDiff.Dual{_TangentTag}.(x, v))
+        x = ForwardDiff.value.(y)
+        w = ForwardDiff.partials.(y, 1)
+        (all(isfinite, x) && maximum(abs, x) <= bound && all(isfinite, w)) || break
+        a = norm(w)
+        s += log(a)
+        v = w ./ a
+        while k <= length(order) && ns[order[k]] == n
+            out[order[k]] = s / n
+            k += 1
+        end
+    end
+    return turns isa Integer ? out[1] : out
 end
 
 """

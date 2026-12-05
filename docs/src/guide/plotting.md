@@ -1,6 +1,6 @@
 # Plotting
 
-Five functions turn an analysis into a plot-ready result. They need no
+Six functions turn an analysis into a plot-ready result. They need no
 plotting package; their fields are plain arrays, so the results can also be
 plotted with any other engine.
 
@@ -11,6 +11,7 @@ plotted with any other engine.
 | [`tune_diagram`](@ref) | [`TuneDiagram`](@ref) | resonance lines, the working point and tune footprints |
 | [`working_point_diagram`](@ref) | [`WorkingPointDiagram`](@ref) | the distance from the nearest resonance over the tune plane, with the working point and its nearest resonances |
 | [`action_angle`](@ref) | [`ActionAngle`](@ref) | the relative deviation of each action from its mean against its angle along one orbit |
+| [`frequency_map`](@ref) | [`FrequencyMap`](@ref) | the tune change between the two halves of tracked orbits, over the starting points and in the tune plane with the resonance lines |
 
 Loading [Makie](https://docs.makie.org) (any backend) or
 [PlotlyBase](https://github.com/sglyon/PlotlyBase.jl) /
@@ -139,6 +140,30 @@ plot(working_point_diagram(ka; max_order = 10); figure = (size = (700, 380),))
 
 `zoom` sets the half-width of the zoom (`zoom = false` leaves it out), `nearest`
 the number of resonances marked, and `xlims`, `ylims` the window.
+
+## [Frequency maps](@id plotting-frequency-maps)
+
+`frequency_map(M, points; nturns)` tracks each starting point and records the
+change of the NAFF tunes between the first and the second half of its orbit
+(see [Tracking, NAFF and EDMD](@ref)). For a grid of starting points the plot
+shows ``\log_{10}|\Delta\boldsymbol\nu|`` over the grid, and next to it the tunes
+of the first half, coloured the same way, among the resonance lines up to
+`max_order`:
+
+```@example plotting
+G = henon_map_4d(0.282, 0.6135)
+fm = frequency_map(G, [[x, 0.0, y, 0.0] for x in -0.45:0.03:0.45, y in 0.02:0.03:0.62];
+                   nturns = 1024, bound = 5.0, survival = 2000)
+plot(fm; figure = (size = (750, 500),))
+```
+
+The regular core near the origin is dark: the tunes of its orbits agree to
+about ``10^{-10}``. The change grows outwards, to ``10^{-3}`` and more in the
+chaotic layer at the edge of the stable region. In the tune plane the orbits
+trapped in the resonance ``\nu_1 - 2\nu_2 = 1`` lie along its line, their
+tunes locked to it. The points need not form a grid: for a vector of points
+only the tune plane is drawn, and for one degree of freedom the tune against
+the starting coordinate that varies most.
 
 ## Action against angle
 

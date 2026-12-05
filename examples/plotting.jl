@@ -73,3 +73,11 @@ save_figure("henon4d_tune_diagram",
 # order-7 analysis), over the half cell and in a zoom on the working point
 save_figure("henon4d_working_point", working_point_diagram(ka4; max_order=8);
             figure=(size=(850, 560),))
+
+# frequency map analysis: the change of the NAFF tunes between the two halves
+# of each orbit, over a grid of starting points (x₁, 0, x₂, 0) and in the tune
+# plane with the resonance lines; the regular core is dark
+G = henon_map_4d(0.282, 0.6135)
+fm = frequency_map(G, [[x, 0.0, y, 0.0] for x in -0.45:0.02:0.45, y in 0.01:0.02:0.65];
+                   nturns=1024, bound=5.0, survival=5000)
+save_figure("henon4d_frequency_map", fm; figure=(size=(800, 520),))

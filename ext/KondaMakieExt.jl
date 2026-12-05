@@ -11,11 +11,12 @@ module KondaMakieExt
 
 using Konda
 using Konda: AmplitudeScan, PhasePortrait, TuneDiagram, WorkingPointDiagram, ActionAngle,
-             _method_color, _method_label, _subscript
+             FrequencyMap, _method_color, _method_label, _subscript, _coordinate_name
 using Makie
 const S = Makie.SpecApi
 
-const KondaPlot = Union{AmplitudeScan,PhasePortrait,TuneDiagram,WorkingPointDiagram,ActionAngle}
+const KondaPlot = Union{AmplitudeScan,PhasePortrait,TuneDiagram,WorkingPointDiagram,ActionAngle,
+                        FrequencyMap}
 
 # One axis of a figure: its attributes and the plots in it. For example
 #
@@ -309,6 +310,42 @@ function _layout(aa::ActionAngle)
     return FigureLayout(reshape([Panel(ax, plots)], 1, 1), legend, :bottom, nothing, false)
 end
 
+# The diffusion over the starting grid (when the points form one) and the tunes
+# coloured by it, with the resonance lines; one colour bar for both panels.
+function _layout(fm::FrequencyMap)
+    crange = Konda._diffusion_range(fm)
+    panels = Panel[]
+    colorbar = nothing
+    if fm.grid !== nothing
+        (c1, c2), (xs, ys) = fm.grid
+        hm = S.Heatmap(xs, ys, fm.diffusion; colormap=:viridis, colorrange=crange)
+        colorbar = S.Colorbar(hm; label=Konda._DIFFUSION_LABEL)
+        push!(panels, Panel(Dict{Symbol,Any}(:xlabel => "initial " * _coordinate_name(c1),
+                                             :ylabel => "initial " * _coordinate_name(c2)), [hm]))
+    end
+    N = size(fm.tunes, ndims(fm.tunes))
+    T = reshape(fm.tunes, :, N)
+    d = vec(fm.diffusion)
+    kept = isfinite.(d)
+    if N >= 2
+        plots = _resonance_plots(fm.lines, fm.max_order)
+        x, y, xlabel, ylabel = T[kept, 1], T[kept, 2], "ν₁", "ν₂"
+    else
+        c = Konda._tune_coordinate(fm.points)
+        plots = Makie.PlotSpec[]
+        x, y = [p[c] for p in vec(fm.points)][kept], T[kept, 1]
+        xlabel, ylabel = "initial " * _coordinate_name(c), "ν₁"
+    end
+    sc = S.Scatter(x, y; color=d[kept], colormap=:viridis, colorrange=crange, markersize=5,
+                   strokewidth=0)
+    push!(plots, sc)
+    colorbar === nothing && (colorbar = S.Colorbar(sc; label=Konda._DIFFUSION_LABEL))
+    push!(panels, Panel(Dict{Symbol,Any}(:xlabel => xlabel, :ylabel => ylabel,
+                                         :limits => (fm.xlims, fm.ylims)), plots))
+    legend = _order_legend(sort!(unique(l.order for l in fm.lines)), fm.max_order)
+    return FigureLayout(reshape(panels, 1, :), legend, :bottom, colorbar, false)
+end
+
 # ---------------------------------------------------------------------------
 # Assembly
 
@@ -348,7 +385,9 @@ Makie.convert_arguments(::Type{<:Makie.AbstractPlot}, x::KondaPlot) = _gridspec(
 Draw one panel of a Konda result into an existing axis: the only panel of a
 `PhasePortrait`, `TuneDiagram` or `ActionAngle`; for a `WorkingPointDiagram`,
 `panel = 1` for the whole window and `panel = 2` for the zoom on the working
-point; for an `AmplitudeScan`, `panel = (row, column)` or a linear index into
+point; for a `FrequencyMap`, `panel = 1` for the diffusion over the starting
+grid and `panel = 2` for the tunes (the only panel when the points are no
+grid); for an `AmplitudeScan`, `panel = (row, column)` or a linear index into
 its grid of panels (row 1 the tunes, row 2 the invariant fluctuation, one
 column per degree of freedom).
 Axis labels are set when the axis has none, and the log scale of the
