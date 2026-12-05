@@ -1,5 +1,6 @@
 # Julia environments: the package resolves from Project.toml and its [compat],
-# and examples/Project.toml takes Konda from this repository through [sources].
+# and the examples/ and docs/ environments take Konda from this repository
+# through [sources].
 # Manifest*.toml also covers the versioned Manifest-v1.12.toml.
 Manifest*.toml
 
@@ -11,6 +12,9 @@ LocalPreferences.toml
 *.jl.*.cov
 *.jl.mem
 lcov.info
+
+# documentation build output
+/docs/build/
 
 # Jupyter
 .ipynb_checkpoints/

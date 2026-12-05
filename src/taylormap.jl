@@ -165,7 +165,19 @@ function TaylorMap(polys::AbstractVector{PolySeries.CTPS{T}}) where T
     return TaylorMap{T}(b, c)
 end
 
+"""
+    nvars(x) -> Int
+
+Number of phase-space variables of a [`TaylorMap`](@ref) or [`PolyFunction`](@ref).
+"""
 nvars(m::TaylorMap) = m.basis.nv
+
+"""
+    order(x) -> Int
+
+Truncation order (the maximum total degree) of a [`TaylorMap`](@ref) or
+[`PolyFunction`](@ref).
+"""
 order(m::TaylorMap) = m.basis.order
 Base.eltype(::TaylorMap{T}) where T = T
 

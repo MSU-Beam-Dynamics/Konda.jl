@@ -200,7 +200,7 @@ function _nilpotent_chains(A::Matrix{ComplexF64}, tol::Real, seed=nothing)
 end
 
 """
-    jordan_form(s::KoopmanSubspace; tol=1e-8) -> JordanForm
+    jordan_form(ka, s::KoopmanSubspace; tol=1e-8) -> JordanForm
     jordan_form(ka, j; tol=1e-8)
 
 Jordan decomposition of the Koopman matrix on the subspace `s` (for

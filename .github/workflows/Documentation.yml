@@ -1,0 +1,51 @@
+# Build the documentation (docs/make.jl) and publish it to the gh-pages branch.
+#
+#   push to main      → the development docs, at <pages-url>/dev/
+#   push of a tag     → the docs of that release, e.g. <pages-url>/v0.1.0/
+#   pull request      → a build check, plus a preview at <pages-url>/previews/PR<n>/
+#                       for pull requests from branches of this repository
+#
+# Deployment uses the workflow's own GITHUB_TOKEN, so no deploy key is needed.
+# After the first successful run on main, enable GitHub Pages for the repository
+# with the gh-pages branch as its source (Settings → Pages).
+
+name: Documentation
+
+on:
+  push:
+    branches: [main]
+    tags: ['*']
+  pull_request:
+  workflow_dispatch:
+
+# a newer run on the same branch or pull request cancels the older one
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  actions: write          # julia-actions/cache prunes old caches
+  contents: write         # deploydocs pushes to gh-pages
+  pull-requests: read     # deploydocs reads the pull request for previews
+  statuses: write         # deploydocs reports the deployment status
+
+jobs:
+  docs:
+    name: Build and deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: julia-actions/setup-julia@v3
+        with:
+          version: '1.12'
+      - uses: julia-actions/cache@v3
+      # docs/Project.toml takes Konda from this checkout and, through [sources],
+      # PolySeries and TrackPad from GitHub; the docs Manifest is not committed,
+      # so this resolves the latest compatible versions.
+      - name: Install the docs environment
+        run: julia --project=docs -e 'using Pkg; Pkg.instantiate()'
+      - name: Build and deploy
+        run: julia --project=docs docs/make.jl
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

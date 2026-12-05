@@ -114,10 +114,27 @@ function normal_coordinates(nf::NormalForm, x::AbstractVector)
     return nf.Ainv(nf.normalization.Vinv * x)[1:2:end]
 end
 
+"""
+    actions(ka::KoopmanAnalysis, x) -> Vector{Float64}
+    actions(nf::NormalForm, x) -> Vector{Float64}
+
+The nonlinear action of every degree of freedom at the phase-space point `x`:
+`|wⱼ|²/2` from the Koopman eigenfunctions (see [`action`](@ref)), or `|ζⱼ|²/2`
+from the normal-form coordinates.
+"""
 function actions(nf::NormalForm, x::AbstractVector)
     return abs2.(normal_coordinates(nf, x)) ./ 2
 end
 
+"""
+    tunes(ka::KoopmanAnalysis, x) -> Vector{Float64}
+    tunes(nf::NormalForm, x) -> Vector{Float64}
+
+The amplitude-dependent tune of every degree of freedom at the phase-space
+point `x`, from the Koopman phase advance (see [`tune`](@ref)) or from the
+rotation of the normal-form map `N`. A matrix whose rows are the points of one
+orbit gives the average over the orbit.
+"""
 function tunes(nf::NormalForm, x::AbstractVector)
     ζ = nf.Ainv(nf.normalization.Vinv * x)
     Nζ = nf.N(ζ)

@@ -1,0 +1,16 @@
+[deps]
+CairoMakie = "13f3f980-e62b-5c42-98c6-ff1f3baf88f0"
+Documenter = "e30172f5-a6a5-5a46-863b-614d45cd2de4"
+Konda = "d52884b3-9b3a-45f9-963e-36ce0d913fb4"
+PlotlyBase = "a03496cd-edff-5a9b-9e67-9cda94a718b5"
+StaticArrays = "90137ffa-7385-5640-81b9-e52037218182"
+TrackPad = "e7bec244-bd43-46ed-8fec-7dc091d24617"
+
+# Konda from this repository (PolySeries then comes from Konda's own [sources]);
+# TrackPad is not registered yet.
+[sources]
+Konda = {path = ".."}
+TrackPad = {url = "https://github.com/MSU-Beam-Dynamics/TrackPad.jl"}
+
+[compat]
+Documenter = "1"

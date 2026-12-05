@@ -82,6 +82,27 @@ next section with Makie or Plotly. It runs in the environment
 `examples/Project.toml`, which takes Konda from this repository and adds
 CairoMakie.
 
+## Documentation
+
+The full documentation is a [Documenter](https://documenter.juliadocs.org)
+site in [`docs/`](docs/): a tutorial with figures, the method, guides by task,
+the conventions, a tour of the source code and the API reference. Build it with
+
+```sh
+julia --project=docs -e 'using Pkg; Pkg.instantiate()'   # once
+julia --project=docs docs/make.jl                        # then open docs/build/index.html
+```
+
+On GitHub, the [Documentation workflow](.github/workflows/Documentation.yml)
+builds the site for every pull request and publishes it to GitHub Pages from
+`main` and from release tags.
+
+The pages are Markdown in [`docs/src/`](docs/src/), so they can also be read
+on GitHub, but without the computed outputs and figures and with the
+mathematics as LaTeX source. [`AGENTS.md`](AGENTS.md) summarises the
+commands, layout, conventions and pitfalls for AI coding agents and new
+contributors.
+
 ## Plotting
 
 Four functions turn an analysis into a plot-ready result. They need no
