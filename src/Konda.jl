@@ -14,7 +14,9 @@ monomial basis. From it the package derives
 - nonlinear normal forms and detuning coefficients,
 - resonance tables and driving terms,
 - frequencies from known or approximate invariants (invariant-flow method),
-- reference tools: tracking, NAFF, and a data-driven (EDMD) Koopman matrix,
+- the convergence map: invariant tori iterated in the eigenfunction angles,
+- reference tools: tracking, survival and dynamic aperture, NAFF, and a
+  data-driven (EDMD) Koopman matrix,
 - plot-ready results (amplitude scans, phase portraits, tune diagrams,
   action-angle plots) that `plot` draws with Makie or PlotlyBase/PlotlyJS.
 
@@ -34,10 +36,12 @@ export LinearNormalization, linear_normalization, linear_tunes, to_normal, from_
 export KoopmanAnalysis, KoopmanMode, koopman_matrix, koopman_analysis,
        eigenfunction, phase_advance, tune, tunes, action, actions, invariant,
        chain_function, koopman_residual, KoopmanSubspace, koopman_subspace, JordanForm, jordan_form,
-       approximate_invariants, approximate_invariant
+       approximate_invariants, approximate_invariant,
+       EigenfunctionMap, eigenfunction_map, from_eigenfunctions
 export NormalForm, normal_form, normal_coordinates, detuning
 export resonance_table, driving_terms
-export orbit, naff, tune_naff, invariant_fluctuation
+export orbit, naff, tune_naff, invariant_fluctuation, survives, dynamic_aperture
+export convergence_metric
 export hamiltonian_flow, symplectic_gradient, invariant_flow_tunes
 export edmd_matrix
 export henon_map, henon_map_4d, mcmillan_map, mcmillan_invariant,
@@ -55,6 +59,7 @@ include("normalform.jl")
 include("resonance.jl")
 include("frequency.jl")
 include("flow.jl")
+include("convergence.jl")
 include("edmd.jl")
 include("models.jl")
 include("plotdata.jl")      # plot-ready results; rendered by the Makie and PlotlyBase extensions

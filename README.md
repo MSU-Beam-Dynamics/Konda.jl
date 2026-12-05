@@ -171,12 +171,13 @@ only when one of them is loaded.
 |---|---|
 | **Maps** | `TaylorMap` from a function, from PolySeries polynomials or from a TrackPad lattice; `compose`, `inverse`, `restrict`, `change_coordinates`; `PolyFunction` observables |
 | **Linear normalisation** | `linear_normalization`: complex normal coordinates $z_j$ with $\lvert z_j \rvert^2 = 2J_j$, coupled and equal-tune cases included |
-| **Koopman operator** | `koopman_matrix` on the monomial basis; `koopman_analysis` for the (generalised) eigenfunctions; `eigenfunction`, `chain_function`, `phase_advance`, `tune(s)`, `action(s)`, `invariant` |
+| **Koopman operator** | `koopman_matrix` on the monomial basis; `koopman_analysis` for the (generalised) eigenfunctions; `eigenfunction`, `chain_function`, `phase_advance`, `tune(s)`, `action(s)`, `invariant`; `eigenfunction_map` (all $w_j$ as one map $z \mapsto \mathbf w(z)$) and its inverse `from_eigenfunctions` |
 | **Koopman subspaces** | `koopman_subspace(ka, n)` for any eigenvalue $\lambda^n$; `jordan_form` (square-matrix Jordan chains at $e^{i\mu_j}$); `approximate_invariants`, `approximate_invariant` (polynomial invariants at eigenvalue 1) |
 | **Normal form** | `normal_form`: transformation $A$, its inverse and the resonant map $N$; `normal_coordinates`, `tunes`, `actions`, `detuning` |
 | **Resonances** | `resonance_table` (nearest resonances of a working point), `driving_terms` (largest terms of an eigenfunction with their resonance and denominator), `resonances = …` to keep near-resonant terms |
 | **Frequencies from invariants** | `invariant_flow_tunes`: tunes from one or several invariants by Hamiltonian flows (Danilov's formula and its multi-dimensional extension); `hamiltonian_flow` |
-| **Reference tools** | `orbit`, `naff`, `tune_naff`, `invariant_fluctuation`, `edmd_matrix` (data-driven Koopman matrix on the same basis, block upper triangular like the Taylor-map matrix) |
+| **Convergence map** | `convergence_metric`: the invariant torus through a point, iterated in the eigenfunction angles, with its convergence metric $C$ and rotation numbers (Wan and Hao) |
+| **Reference tools** | `orbit`, `survives`, `dynamic_aperture`, `naff`, `tune_naff`, `invariant_fluctuation`, `edmd_matrix` (data-driven Koopman matrix on the same basis, block upper triangular like the Taylor-map matrix) |
 | **Models** | `henon_map`, `henon_map_4d`, `sextupole_octupole_map`, `cubic_map`, `mcmillan_map`, `mcmillan_map_4d` and their invariants |
 | **Plotting** | `amplitude_scan`, `phase_portrait`, `tune_diagram`, `working_point_diagram`, `action_angle`: plot-ready results that `plot` draws with Makie or PlotlyBase/PlotlyJS |
 
@@ -225,6 +226,7 @@ normal coordinates:
 | Normal form | order-by-order conjugation $A \circ N = G \circ A$; $A^{-1}$ holds the same eigenfunctions | `normal_form` |
 | Harmonics and resonance lines | the subspace of $\lambda^n$ for any integer vector $n$ | `koopman_subspace` |
 | Invariant flows | frequencies from given invariants, no expansion | `invariant_flow_tunes` |
+| Convergence map (Wan and Hao) | the torus of the map itself, iterated in the angles of the eigenfunctions $\mathbf w$; $K$ enters only through $\mathbf w$ | `convergence_metric` |
 | EDMD | $K$ fitted to tracking data on the same basis, with the blocks below the diagonal fixed at zero | `edmd_matrix` |
 
 Relations the test suite checks numerically, for a map truncated at order $n$:

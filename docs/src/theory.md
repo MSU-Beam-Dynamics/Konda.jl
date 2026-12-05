@@ -241,6 +241,53 @@ formula ``\nu = \tau / T``. With exact invariants (the McMillan maps) the result
 is exact to the integration tolerance; with the approximate invariant
 ``|w_j|^2/2`` it needs one evaluation of the map and no tracking.
 
+## [Invariant tori in the eigenfunction angles: the convergence map](@id theory-convergence)
+
+The eigenfunctions ``\mathbf w = (w_1, \dots, w_d)`` also serve as coordinates
+in which to construct an invariant torus of the map itself (Wan and Hao,
+Phys. Rev. Accel. Beams **29**, 104701). Parametrise the torus through ``z_0``
+by angles ``\boldsymbol\theta`` on a grid of ``n`` points per degree of
+freedom,
+
+```math
+w_j(\boldsymbol\theta) = \exp\big(i(\theta^0_j + \theta_j + \delta\theta_j(\boldsymbol\theta))\big),
+\qquad \theta^0_j = -i \log w_j(z_0),
+```
+
+where the imaginary part of the complex ``\theta^0_j`` carries ``\log|w_j(z_0)|``.
+Each grid point gives a phase-space point ``z(\boldsymbol\theta)`` by inverting
+``\mathbf w`` ([`from_eigenfunctions`](@ref)), and one turn advances its angles
+by
+
+```math
+\varphi_j(\boldsymbol\theta) = -i \log \frac{w_j(M(z(\boldsymbol\theta)))}{w_j(\boldsymbol\theta)}.
+```
+
+On an invariant torus with rotation vector ``\boldsymbol\omega`` the
+deformation satisfies
+``\delta\theta_j(\boldsymbol\theta + \boldsymbol\omega) - \delta\theta_j(\boldsymbol\theta) = \varphi_j(\boldsymbol\theta) - \omega_j``.
+The iteration takes ``\boldsymbol\omega`` as the mean of ``\boldsymbol\varphi``
+over the grid and solves this equation harmonic by harmonic,
+
+```math
+\delta\theta_{j,\mathbf k} = \frac{\varphi_{j,\mathbf k}}{e^{i\mathbf k\cdot\boldsymbol\omega} - 1},
+\qquad \mathbf k \neq 0,
+```
+
+then shifts ``\delta\theta`` so that the torus keeps passing through ``z_0``
+and repeats. The root mean square change of ``\delta\theta`` in iteration ``m``
+is the residual ``r^{(m)}``, and the convergence metric is
+``C = \min_m r^{(m)}`` ([`convergence_metric`](@ref)). On a KAM torus the
+iteration converges and ``C`` reaches the rounding level; near a resonance the
+denominators ``e^{i\mathbf k\cdot\boldsymbol\omega} - 1`` are small, and in
+a chaotic layer there is no torus, so ``C`` stays large or the iteration fails.
+
+The construction needs only ``\mathbf w`` to be invertible on the torus, not
+accurate: the torus and its rotation numbers are those of ``M``. A map of
+``C`` over starting points, the convergence map, is an indicator of regular
+motion that costs a few tens of turns per grid point rather than long-term
+tracking.
+
 ## Data-driven Koopman matrices
 
 [`edmd_matrix`](@ref) fits ``K`` by least squares to pairs of points

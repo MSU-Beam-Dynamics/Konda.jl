@@ -53,6 +53,9 @@ koopman_analysis
 KoopmanAnalysis
 KoopmanMode
 eigenfunction
+eigenfunction_map
+EigenfunctionMap
+from_eigenfunctions
 action
 actions
 tune
@@ -97,6 +100,8 @@ orbit
 naff
 tune_naff
 invariant_fluctuation
+survives
+dynamic_aperture
 edmd_matrix
 ```
 
@@ -106,6 +111,12 @@ edmd_matrix
 invariant_flow_tunes
 hamiltonian_flow
 symplectic_gradient
+```
+
+## Convergence map
+
+```@docs
+convergence_metric
 ```
 
 ## Models

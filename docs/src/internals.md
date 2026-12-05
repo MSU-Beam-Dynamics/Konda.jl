@@ -12,12 +12,13 @@ Each file in `src/` depends only on the files above it:
 | `basis.jl` | [`MonomialBasis`](@ref): exponent table, degree blocks, the monomial tree; conversion to and from PolySeries `CTPS`; `_traverse`, the engine behind composition |
 | `taylormap.jl` | [`PolyFunction`](@ref) and [`TaylorMap`](@ref); `compose`, `inverse`, `restrict`, `change_coordinates` |
 | `linear.jl` | [`LinearNormalization`](@ref): eigenvectors of the symplectic one-turn matrix, mode numbers of monomials, resonance tests |
-| `koopman.jl` | [`koopman_matrix`](@ref); the map in complex normal coordinates; the triangular elimination for an invariant subspace; [`koopman_analysis`](@ref) and its per-point functions |
+| `koopman.jl` | [`koopman_matrix`](@ref); the map in complex normal coordinates; the triangular elimination for an invariant subspace; [`koopman_analysis`](@ref) and its per-point functions; [`eigenfunction_map`](@ref) and its inverse [`from_eigenfunctions`](@ref) |
 | `subspace.jl` | [`koopman_subspace`](@ref) for any eigenvalue; [`jordan_form`](@ref); [`approximate_invariants`](@ref) |
 | `normalform.jl` | [`normal_form`](@ref), order by order |
 | `resonance.jl` | [`resonance_table`](@ref), [`driving_terms`](@ref) |
-| `frequency.jl` | [`orbit`](@ref), [`naff`](@ref), [`tune_naff`](@ref), [`invariant_fluctuation`](@ref) |
+| `frequency.jl` | [`orbit`](@ref), [`naff`](@ref), [`tune_naff`](@ref), [`invariant_fluctuation`](@ref), [`survives`](@ref), [`dynamic_aperture`](@ref) |
 | `flow.jl` | Hamiltonian flows of invariants and [`invariant_flow_tunes`](@ref) |
+| `convergence.jl` | [`convergence_metric`](@ref): the torus iteration in the eigenfunction angles |
 | `edmd.jl` | [`edmd_matrix`](@ref) |
 | `models.jl` | model maps and their invariants |
 | `plotdata.jl` | the plot-ready results and the colours, labels and distance shading both plotting extensions share |

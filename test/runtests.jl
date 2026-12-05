@@ -294,6 +294,96 @@ end
     @test rk.tunes[1] ≈ tune_naff(orbit(f, [0.2, 0.0], 4096)) atol = 5e-6
 end
 
+@testset "survival and dynamic aperture" begin
+    # a rotation in the box |x|, |p| ≤ 1: the aperture along x is exactly
+    # 1 / max over the turns k of max(|cos 2πνk|, |sin 2πνk|)
+    ν = (sqrt(5) - 1) / 2
+    s, c = sincos(2π * ν)
+    R = z -> [c * z[1] + s * z[2], -s * z[1] + c * z[2]]
+    nt = 200
+    exact = 1 / maximum(max(abs(cos(2π * ν * k)), abs(sin(2π * ν * k))) for k in 1:nt)
+    r = dynamic_aperture(R, [1, 0]; rmax=2.0, nturns=nt, bound=1.0)
+    @test exact - 2.0 / 120 / 2^14 <= r <= exact
+    @test survives(R, [exact * (1 - 1e-9), 0], nt; bound=1.0)
+    @test !survives(R, [exact * (1 + 1e-9), 0], nt; bound=1.0)
+    @test dynamic_aperture(R, [1, 0]; rmax=0.5, nturns=nt, bound=1.0) == 0.5   # none lost
+
+    # the Hénon map: with bound = Inf only overflow is a loss
+    f = henon_map(0.205)
+    @test survives(f, [0.3, 0.0], 10^4)
+    @test !survives(f, [0.7, 0.0], 10^4)
+    @test !survives(f, [0.7, 0.0], 10^4; bound=5.0)
+    da = dynamic_aperture(f, [1, 0]; rmax=1.0, nturns=2000)
+    @test survives(f, [da, 0.0], 2000) && !survives(f, [da + 1.0 / 120 / 2^14, 0.0], 2000)
+end
+
+@testset "eigenfunction map and its inverse" begin
+    f = henon_map_4d(0.282, 0.6135)
+    ka = koopman_analysis(TaylorMap(f, 4, 7))
+    W = eigenfunction_map(ka)
+    z = [0.13, 0.02, -0.11, 0.05]
+    @test W(z) ≈ [eigenfunction(ka, j)(z) for j in 1:2] rtol = 1e-14
+    @test W.tunes == linear_tunes(ka)
+    # at small amplitude w is the linear normal coordinate
+    @test W(1e-6 .* z) ≈ to_normal(ka.normalization, 1e-6 .* z) rtol = 1e-5
+    # the stored derivatives
+    J = Konda.ForwardDiff.jacobian(x -> (w = W.C * monomials(W.basis, x); [real(w); imag(w)]), z)
+    mono = monomials(W.basis, z)
+    @test reduce(hcat, (vcat(real(W.D[v] * mono), imag(W.D[v] * mono)) for v in 1:4)) ≈ J rtol = 1e-13
+
+    # the inverse recovers the point, and finds others on the same torus
+    p = from_eigenfunctions(W, W(z))
+    @test p.converged
+    @test p.point ≈ z atol = 1e-12                       # Newton stops at |W(z) - w| < tol (1 + |w|)
+    @test from_eigenfunctions(W, W(z); tol=1e-15).point ≈ z atol = 1e-15
+    w = sqrt.(abs2.(W(z))) .* cis.([0.5, 2.0])
+    q = from_eigenfunctions(W, w)
+    @test q.converged
+    @test W(q.point) ≈ w rtol = 1e-12
+    # failures are reported, not thrown
+    @test !from_eigenfunctions(W, [NaN, 0.1]).converged
+    @test !from_eigenfunctions(W, W(z); guess=zeros(4), iterations=0).converged
+    @test !from_eigenfunctions(W, 0.3 .* W(z); bound=1e-3).converged
+    @test_throws DimensionMismatch from_eigenfunctions(W, [0.1])
+end
+
+@testset "convergence metric" begin
+    # an integrable map: the torus found from approximate eigenfunctions has the
+    # exact tune (Danilov's formula), though the eigenfunction tune is 7e-4 off
+    a, b = 1.6, 1.0
+    M = mcmillan_map(a, b)
+    ka = koopman_analysis(TaylorMap(M, 2, 9))
+    z0 = [0.2, 0.0]
+    exact = invariant_flow_tunes(M, mcmillan_invariant(a, b), z0).tunes[1]
+    c = convergence_metric(M, ka, z0; n=33)
+    @test c.metric < 1e-10
+    @test c.tunes[1] ≈ exact atol = 1e-10
+    @test abs(tune(ka, 1, orbit(M, z0, 64)) - exact) > 1e-4
+
+    # the 4-D Hénon map: a regular orbit converges, with the NAFF tunes; the
+    # grid size limits their accuracy
+    f = henon_map_4d(0.282, 0.6135)
+    W = eigenfunction_map(koopman_analysis(TaylorMap(f, 4, 7)))
+    z = [0.1, 0.0, 0.1, 0.0]
+    o = orbit(f, z, 16384)
+    naff_tunes = [tune_naff(o, 1), tune_naff(o, 2)]
+    c33 = convergence_metric(f, W, z; n=33)
+    @test c33.metric < 1e-10
+    @test c33.tunes ≈ naff_tunes atol = 1e-10
+    c17 = convergence_metric(f, W, z)
+    @test c17.metric < 1e-10
+    @test c17.tunes ≈ naff_tunes atol = 1e-7
+    @test c17.metric == c17.residuals[c17.iteration] == minimum(filter(isfinite, c17.residuals))
+    @test convergence_metric(f, W, z; n=(17, 17)).residuals == c17.residuals
+    # near the resonance νx + 6νy = 4 (|Δν| ≈ 1e-4 between half orbits) it stalls
+    @test convergence_metric(f, W, [-0.205, 0.0, 0.2, 0.0]).metric > 1e-2
+    # a lost orbit: no torus at all
+    @test !survives(f, [0.4, 0.0, 0.4, 0.0], 10^4)
+    lost = convergence_metric(f, W, [0.4, 0.0, 0.4, 0.0])
+    @test lost.metric == Inf && lost.iteration == 0 && all(isnan, lost.tunes)
+    @test_throws DimensionMismatch convergence_metric(f, W, z; n=(17, 17, 17))
+end
+
 @testset "Koopman subspaces: Jordan form and eigenvalue-1 invariants" begin
     f = henon_map(0.215)
     ka = koopman_analysis(TaylorMap(f, 2, 9))

@@ -97,3 +97,86 @@ function invariant_fluctuation(f, orbit::AbstractMatrix)
     μ = sum(v) / length(v)
     return sqrt(sum(abs2, v .- μ) / length(v)) / μ
 end
+
+"""
+    survives(M, x0, nturns; bound=Inf) -> Bool
+
+Whether the orbit of the map `M` from `x0` stays finite, with every coordinate
+within `bound` in absolute value, for `nturns` turns. The images `M(x0)`,
+`M(M(x0))`, … are tested, not `x0` itself. Nothing is stored, so this is the
+cheap test to run on many starting points before [`orbit`](@ref) or NAFF.
+
+With the default `bound = Inf` only overflow counts as a loss. An orbit of a
+polynomial map that leaves the stable region overflows a few turns later, so a
+finite `bound` changes little but stops earlier.
+
+# Examples
+
+```julia-repl
+julia> f = henon_map(0.205);
+
+julia> survives(f, [0.3, 0.0], 10^4)
+true
+
+julia> survives(f, [0.7, 0.0], 10^4)
+false
+```
+"""
+function survives(M, x0::AbstractVector, nturns::Integer; bound::Real=Inf)
+    x = float.(x0)
+    for _ in 1:nturns
+        x = M(x)
+        (all(isfinite, x) && maximum(abs, x) <= bound) || return false
+    end
+    return true
+end
+
+"""
+    dynamic_aperture(M, direction; rmax, nturns=5000, bound=Inf, steps=120,
+                     bisections=14) -> Float64
+
+The dynamic aperture of the map `M` along the ray of starting points
+`r * direction`: the amplitude `r` up to which they survive `nturns` turns
+([`survives`](@ref), with `bound`). The amplitudes `rmax/steps, 2rmax/steps, …,
+rmax` are tracked in turn; between the first one lost and the one before it,
+`bisections` bisections then locate the edge to `rmax / steps / 2^bisections`.
+The result is the last amplitude that survived, or `rmax` if none was lost.
+
+This is the first loss along the ray: stable islands beyond it do not count,
+and neither do losses between two tested amplitudes. Where the edge is
+fractal, the bisection finds one edge in the bracket, and the result can move
+with `rmax` and `steps` by more than the stated accuracy. With a unit `direction`,
+`r` is the distance from the origin (the fixed point). A degree of freedom
+left at rest stays at rest in maps such as `henon_map_4d`; give `direction` a
+small component in it to test the coupled motion.
+
+# Examples
+
+```julia-repl
+julia> f = henon_map_4d(0.282, 0.6135);
+
+julia> d = [1, 0, 1, 0] ./ sqrt(2);
+
+julia> r = dynamic_aperture(f, d; rmax=1.0)
+0.45426381429036455
+
+julia> survives(f, r .* d, 5000)
+true
+```
+"""
+function dynamic_aperture(M, direction::AbstractVector; rmax::Real, nturns::Integer=5000,
+                          bound::Real=Inf, steps::Integer=120, bisections::Integer=14)
+    rmax > 0 || throw(ArgumentError("rmax must be positive"))
+    steps >= 1 || throw(ArgumentError("steps must be positive"))
+    d = collect(float.(direction))
+    kept(r) = survives(M, r .* d, nturns; bound=bound)
+    rs = range(0, rmax; length=steps + 1)[2:end]
+    k = findfirst(!kept, rs)
+    k === nothing && return float(rmax)
+    lo, hi = k == 1 ? 0.0 : rs[k-1], rs[k]
+    for _ in 1:bisections
+        mid = (lo + hi) / 2
+        kept(mid) ? (lo = mid) : (hi = mid)
+    end
+    return lo
+end

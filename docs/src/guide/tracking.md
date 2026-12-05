@@ -1,8 +1,8 @@
 # Tracking, NAFF and EDMD
 
 Konda includes the reference tools needed to check an analysis against the
-map itself: tracking, frequency analysis, an invariance measure, and a Koopman
-matrix fitted to tracking data.
+map itself: tracking, survival and dynamic aperture, frequency analysis, an
+invariance measure, and a Koopman matrix fitted to tracking data.
 
 ## Tracking
 
@@ -20,6 +20,28 @@ size(orb)
 
 A particle that leaves the finite numbers produces `NaN` rows; the plotting
 functions drop them, and [`amplitude_scan`](@ref) reports the point as lost.
+
+## Survival and dynamic aperture
+
+[`survives`](@ref)`(M, x0, nturns; bound)` tracks without storing the orbit and
+tells whether every coordinate stays finite and within `bound` for `nturns`
+turns. It is the test to run on a grid of starting points before spending
+[`orbit`](@ref) and NAFF on the ones that stay:
+
+```@example track
+survives(f, [0.2, 0.0], 10^4), survives(f, [0.8, 0.0], 10^4)
+```
+
+[`dynamic_aperture`](@ref)`(M, direction; rmax, nturns = 5000)` scans the
+starting points `r * direction` for `r` up to `rmax` in 120 steps and bisects
+between the first one lost and the one before it:
+
+```@example track
+dynamic_aperture(f, [1, 0]; rmax = 1.0), dynamic_aperture(f, [0, 1]; rmax = 1.0)
+```
+
+The result is the first loss along the ray. Near a fractal edge it can move
+with `rmax`, `steps` and `nturns` by more than the bisection accuracy.
 
 ## Frequencies: NAFF
 

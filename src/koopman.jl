@@ -342,3 +342,135 @@ function koopman_residual(ka::KoopmanAnalysis, j::Integer)
     BW = mode.B * mode.W
     return maximum(abs, mode.W * ka.K - BW) / maximum(abs, BW)
 end
+
+"""
+    EigenfunctionMap
+
+The leading Koopman eigenfunctions of all degrees of freedom as one map
+`z ↦ w(z) = (w₁(z), …, wₙ(z))` from the real phase space to `ℂⁿ`, built by
+[`eigenfunction_map`](@ref). `W(z)` evaluates it; [`from_eigenfunctions`](@ref)
+inverts it. In these variables an invariant torus is `|wⱼ| = const`, with the
+angles `arg wⱼ`.
+
+# Examples
+
+```julia-repl
+julia> ka = koopman_analysis(TaylorMap(henon_map_4d(0.282, 0.6135), 4, 7));
+
+julia> W = eigenfunction_map(ka)
+EigenfunctionMap(2 degrees of freedom, order 7)
+
+julia> z = [0.1, 0.0, 0.1, 0.0];
+
+julia> W(z) ≈ [eigenfunction(ka, 1)(z), eigenfunction(ka, 2)(z)]
+true
+```
+"""
+struct EigenfunctionMap
+    basis::MonomialBasis               # monomials of the real phase-space coordinates
+    C::Matrix{ComplexF64}              # w = C * monomials(basis, z), one row per degree of freedom
+    D::Vector{Matrix{ComplexF64}}      # ∂w/∂z_v = D[v] * monomials(basis, z), one matrix per coordinate v
+    L::Matrix{Float64}                 # linear part of (Re w; Im w), square: the first guess of the inverse
+    tunes::Vector{Float64}             # linear tunes νⱼ
+end
+
+function Base.show(io::IO, W::EigenfunctionMap)
+    print(io, "EigenfunctionMap(", size(W.C, 1), " degree", size(W.C, 1) == 1 ? "" : "s",
+          " of freedom, order ", W.basis.order, ")")
+end
+
+(W::EigenfunctionMap)(z::AbstractVector) = W.C * monomials(W.basis, z)
+
+"""
+    eigenfunction_map(ka) -> EigenfunctionMap
+
+The leading eigenfunctions [`eigenfunction`](@ref)`(ka, j)` of every degree of
+freedom of the analysis `ka`, together with their derivatives, as one callable
+map `W` with `W(z) = (w₁(z), …, wₙ(z))`. It is the nonlinear counterpart of
+[`to_normal`](@ref), to which it reduces at small amplitude, and is inverted by
+[`from_eigenfunctions`](@ref).
+
+See [`EigenfunctionMap`](@ref) for an example.
+"""
+function eigenfunction_map(ka::KoopmanAnalysis)
+    b = ka.modes[1].w.basis
+    nv, nd = b.nv, length(ka.modes)
+    C = Matrix{ComplexF64}(undef, nd, b.N)
+    for (j, m) in enumerate(ka.modes)
+        C[j, :] = m.w.c
+    end
+    D = [zeros(ComplexF64, nd, b.N) for _ in 1:nv]
+    e = zeros(Int, nv)
+    for i in 1:b.N, v in 1:nv
+        b.exps[i, v] == 0 && continue
+        e .= view(b.exps, i, :)
+        e[v] -= 1
+        D[v][:, monomial_index(b, e)] .+= b.exps[i, v] .* view(C, :, i)
+    end
+    lin = [monomial_index(b, [k == v ? 1 : 0 for k in 1:nv]) for v in 1:nv]
+    L = [real(C[:, lin]); imag(C[:, lin])]
+    return EigenfunctionMap(b, C, D, L, [m.tune0 for m in ka.modes])
+end
+
+"""
+    from_eigenfunctions(W, w; guess=nothing, iterations=12, tol=1e-12, bound=Inf)
+        -> (point, converged)
+
+The real phase-space point `z` with `W(z) = w`, for an
+[`EigenfunctionMap`](@ref) `W` and a complex vector `w` (one entry per degree
+of freedom), by Newton's method on the real and imaginary parts. The first
+guess is `guess`, or by default the solution of the linear part of `W`; a
+nearby point already solved for is the better guess when stepping along a
+curve or a torus.
+
+Newton stops when `|W(z) - w| < tol (1 + |w|)` (`converged = true`), after
+`iterations` steps, or when `z` leaves the finite numbers or the box
+`maximum(abs, z) < bound` (`converged = false`). `point` is the last iterate.
+`W` is a polynomial, so it need not be one-to-one far from the origin: a point
+can converge to a solution other than the one meant, and `W(z0) = w` does not
+guarantee that `z0` is found again.
+
+# Examples
+
+```julia-repl
+julia> ka = koopman_analysis(TaylorMap(henon_map_4d(0.282, 0.6135), 4, 7));
+
+julia> W = eigenfunction_map(ka);
+
+julia> z0 = [0.2, 0.0, 0.1, 0.0];
+
+julia> z, converged = from_eigenfunctions(W, W(z0))
+(point = [0.19999999999999996, -2.2299813859508706e-17, 0.10000000000000005, 1.2696279911564224e-18], converged = true)
+
+julia> J = abs2.(W(z0)) ./ 2;            # a point with the same actions, other angles
+
+julia> from_eigenfunctions(W, sqrt.(2J) .* cis.([0.5, 2.0])).converged
+true
+```
+"""
+function from_eigenfunctions(W::EigenfunctionMap, w::AbstractVector; guess=nothing,
+                             iterations::Integer=12, tol::Real=1e-12, bound::Real=Inf)
+    nd, nv = size(W.C, 1), W.basis.nv
+    length(w) == nd || throw(DimensionMismatch("w must have $nd entries, one per degree of freedom"))
+    z = guess === nothing ? W.L \ [real(w); imag(w)] : collect(Float64, guess)
+    length(z) == nv || throw(DimensionMismatch("guess must have $nv coordinates"))
+    (all(isfinite, w) && all(isfinite, z)) || return (point=z, converged=false)
+    scale = tol * (1 + norm(w))
+    J = zeros(nv, nv)
+    for k in 0:iterations
+        mono = monomials(W.basis, z)
+        r = W.C * mono - w
+        norm(r) < scale && return (point=z, converged=true)
+        k == iterations && break
+        for v in 1:nv
+            d = W.D[v] * mono
+            J[1:nd, v] .= real.(d)
+            J[nd+1:nv, v] .= imag.(d)
+        end
+        F = lu!(J; check=false)
+        issuccess(F) || break
+        z = z - F \ [real(r); imag(r)]
+        (all(isfinite, z) && maximum(abs, z) < bound) || break
+    end
+    return (point=z, converged=false)
+end

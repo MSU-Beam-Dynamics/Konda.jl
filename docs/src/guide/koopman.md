@@ -58,6 +58,67 @@ tunes(ka, orb[1:64, :])
 [tune_naff(orb, j) for j in 1:2]          # tracking for comparison
 ```
 
+## All degrees of freedom at once: `eigenfunction_map`
+
+[`eigenfunction_map`](@ref)`(ka)` collects the eigenfunctions of every degree
+of freedom, with their derivatives, into one map
+``z \mapsto \mathbf w(z) = (w_1(z), \dots, w_n(z))``:
+
+```@example koopman
+W = eigenfunction_map(ka)
+W(x)
+```
+
+[`from_eigenfunctions`](@ref) inverts it by Newton's method. Given the moduli
+(the actions) and the angles, it returns the phase-space point; for example
+the point on the same approximate torus as `x` with both angles turned:
+
+```@example koopman
+q = from_eigenfunctions(W, W(x) .* cis.([π / 2, π]))
+q.converged, actions(ka, q.point) - actions(ka, x)
+```
+
+This is how to start orbits at chosen actions and angles, or to draw an
+approximate torus. ``\mathbf w`` is a polynomial, so far from the origin it
+need not be one-to-one, and Newton can fail or find another solution; pass a
+nearby point already found as `guess` when stepping along a curve.
+
+## The convergence map
+
+[`convergence_metric`](@ref)`(M, W, z0)` constructs the invariant torus of `M`
+through `z0` by iteration in the angles of ``\mathbf w`` (see
+[The method](@ref theory-convergence)) and returns its convergence metric
+``C``, the rotation numbers of the torus and the residual of each iteration.
+Here it is along ``x = y``, with the tunes against NAFF:
+
+```@example koopman
+for a in (0.05, 0.10, 0.15, 0.20)
+    z = [a, 0.0, a, 0.0]
+    c = convergence_metric(F, W, z)
+    o = orbit(F, z, 4096)
+    println("a = ", a, ":  C = ", round(c.metric; sigdigits = 2), ",  tune error ",
+            round(maximum(abs, c.tunes - [tune_naff(o, 1), tune_naff(o, 2)]); sigdigits = 2))
+end
+```
+
+Up to ``a = 0.15``, ``C`` stays below ``10^{-9}`` and the tunes agree with
+NAFF. The torus is that of `F` itself, not of the truncated
+``\mathbf w``: at ``a = 0.15`` the tunes of ``\mathbf w`` averaged over 64
+turns are off by ``10^{-5}``, those of the torus by ``10^{-7}``, a limit set by
+the 17 angles per degree of freedom (`n = 33` gives more accurate tunes).
+
+At ``a = 0.2`` the iteration stalls, yet the orbit is regular: the NAFF tunes
+of the two halves of 4096 turns agree to ``2 \times 10^{-8}``. There the order-7
+series of ``\mathbf w`` is past its radius of convergence, which the nearby
+resonance ``3\nu_1 - 2\nu_2 = 0`` keeps small (see below), and it no longer
+parametrises the torus; an order-5 ``\mathbf w`` with `n = 33` converges. A
+large ``C`` therefore means either that there is no torus or that ``\mathbf w``
+cannot describe it; check against tracking before reading it as chaos.
+
+Evaluated on a grid of starting points, ``C`` is the convergence map, an
+indicator of regular motion that costs 20 iterations of one turn per point of
+the ``17 \times 17`` grid of angles.
+
 ## Checking an analysis
 
 Three numbers tell whether an analysis can be trusted:
