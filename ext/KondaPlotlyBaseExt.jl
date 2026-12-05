@@ -9,9 +9,9 @@ module KondaPlotlyBaseExt
 # The figures mirror the Makie extension: same panels, colours and labels.
 
 using Konda
-using Konda: AmplitudeScan, PhasePortrait, TuneDiagram, ActionAngle,
+using Konda: AmplitudeScan, PhasePortrait, TuneDiagram, WorkingPointDiagram, ActionAngle,
              _method_color, _method_label, _order_style, _subscript, _amplitude_label,
-             _draw_order, _series_markersize
+             _draw_order, _series_markersize, _resonance_label, _near_label
 using PlotlyBase
 using PlotlyBase: Plot, Layout, GenericTrace, attr
 
@@ -195,29 +195,50 @@ function PlotlyBase.Plot(pp::PhasePortrait; kwargs...)
     return _finish(traces, layout; kwargs...)
 end
 
-"""
-    Plot(diagram::TuneDiagram; layout...)
+# Legend order, as in the Makie figures: the working point, then the footprints
+# or nearest resonances (default rank 1000, in trace order), then the orders.
 
-Resonance lines (darker and thicker for lower orders; hover shows `n` and `k`),
-tune footprints and the working point, with equal scales on both axes.
-"""
-function PlotlyBase.Plot(td::TuneDiagram; kwargs...)
+# Resonance lines, one trace per order, with the resonance on hover. An order
+# gets a legend entry the first time it appears (`seen` carries that across
+# panels), and its legend group toggles it in every panel.
+function _resonance_traces(lines, max_order; xaxis="x", yaxis="y", seen=Set{Int}())
     traces = GenericTrace[]
-    orders = sort!(unique(l.order for l in td.lines))
-    for ord in orders
+    for ord in sort!(unique(l.order for l in lines))
         xs, ys, txt = Union{Float64,Nothing}[], Union{Float64,Nothing}[], String[]
-        for l in td.lines
+        for l in lines
             l.order == ord || continue
-            label = "n = ($(l.n[1]), $(l.n[2])), k = $(l.k)"
+            label = _resonance_label(l.n, l.k)
             append!(xs, (l.x[1], l.x[2], nothing))
             append!(ys, (l.y[1], l.y[2], nothing))
             append!(txt, (label, label, ""))
         end
-        st = _order_style(ord, td.max_order)
+        st = _order_style(ord, max_order)
         push!(traces, scatter(x=xs, y=ys, text=txt, mode="lines", name="order $ord",
+                              legendgroup="order $ord", showlegend=!(ord in seen),
+                              legendrank=1000 + ord,
                               line=attr(color=st.color, width=st.linewidth),
-                              hoverinfo="text"))
+                              hoverinfo="text", xaxis=xaxis, yaxis=yaxis))
+        push!(seen, ord)
     end
+    return traces
+end
+
+_working_point_trace(x, y; xaxis="x", yaxis="y", showlegend=true, hover="") =
+    scatter(x=[x], y=[y], mode="markers", name="working point", legendgroup="working point",
+            showlegend=showlegend, legendrank=1, xaxis=xaxis, yaxis=yaxis,
+            marker=attr(color=_method_color(:tracking), size=14, symbol="x",
+                        line=attr(color="white", width=1.5)),
+            hovertemplate=hover * "<extra>working point</extra>")
+
+"""
+    Plot(diagram::TuneDiagram; layout...)
+
+Resonance lines (darker and thicker for lower orders; hover names the
+resonance), tune footprints and the working point, with equal scales on both
+axes.
+"""
+function PlotlyBase.Plot(td::TuneDiagram; kwargs...)
+    traces = _resonance_traces(td.lines, td.max_order)
     seen = Set{Symbol}()
     for fp in _draw_order(td.footprints)
         m = fp.method
@@ -235,13 +256,117 @@ function PlotlyBase.Plot(td::TuneDiagram; kwargs...)
         push!(traces, tr)
         push!(seen, m)
     end
-    push!(traces, scatter(x=[td.tunes[1]], y=[td.tunes[2]], mode="markers", name="working point",
-                          marker=attr(color=_method_color(:tracking), size=14, symbol="x",
-                                      line=attr(color="white", width=1.5)),
-                          hovertemplate="ν₁ = %{x:.6f}<br>ν₂ = %{y:.6f}<extra>working point</extra>"))
+    push!(traces, _working_point_trace(td.tunes[1], td.tunes[2];
+                                       hover="ν₁ = %{x:.6f}<br>ν₂ = %{y:.6f}"))
     layout = Layout(xaxis=attr(title=attr(text="ν₁"), range=collect(td.xlims), constrain="domain"),
                     yaxis=attr(title=attr(text="ν₂"), range=collect(td.ylims),
                                scaleanchor="x", scaleratio=1, constrain="domain"),
+                    hovermode="closest")
+    return _finish(traces, layout; kwargs...)
+end
+
+# the distance shading of the Makie figures as a Plotly colour scale
+const _DISTANCE_SCALE = [[(i - 1) / (length(Konda._DISTANCE_COLORS) - 1), c]
+                         for (i, c) in enumerate(Konda._DISTANCE_COLORS)]
+
+# Dashed lines from the working point to the nearest resonances, and a white
+# disc with the number of each resonance at `marks` (by default the ends of the
+# lines); one legend entry per resonance.
+function _nearest_traces(wp, ends, nearest; marks=ends, xaxis="x", yaxis="y")
+    isempty(ends) && return GenericTrace[]
+    ink = _method_color(:tracking)
+    xs, ys = Union{Float64,Nothing}[], Union{Float64,Nothing}[]
+    for q in ends
+        append!(xs, (wp[1], q[1], nothing))
+        append!(ys, (wp[2], q[2], nothing))
+    end
+    traces = GenericTrace[scatter(x=xs, y=ys, mode="lines", showlegend=false, hoverinfo="skip",
+                                  line=attr(color=ink, width=1.25, dash="dash"),
+                                  xaxis=xaxis, yaxis=yaxis)]
+    for (i, (q, r)) in enumerate(zip(marks, nearest))
+        name = "$i: " * _near_label(r)
+        push!(traces, scatter(x=[q[1]], y=[q[2]], mode="markers+text", text=[string(i)],
+                              textposition="middle center", textfont=attr(size=10, color=ink),
+                              marker=attr(color="white", size=17, line=attr(color=ink, width=1)),
+                              name=name, xaxis=xaxis, yaxis=yaxis,
+                              hovertemplate="<extra>" * name * "</extra>"))
+    end
+    return traces
+end
+
+"""
+    Plot(diagram::WorkingPointDiagram; layout...)
+
+The distance from the nearest resonance as shading, the resonance lines and the
+working point; with two degrees of freedom the whole window beside a zoom on
+the working point, with one the distance profile along the tune axis. Dashed
+lines join the working point to the nearest resonances, numbered as in the
+legend. Hover shows the distance anywhere and names each resonance line.
+"""
+function PlotlyBase.Plot(d::WorkingPointDiagram; kwargs...)
+    length(d.tunes) == 1 && return _plot_axis(d; kwargs...)
+    nw = length(d.windows)
+    gap = 0.1
+    w = (1 - gap * (nw - 1)) / nw
+    zmax = max(maximum(d.windows[1].distance), eps())
+    traces = GenericTrace[]
+    layout = Layout(hovermode="closest",
+                    legend=attr(orientation="h", x=0.5, xanchor="center", y=-0.15, yanchor="top"))
+    annotations, shapes = Any[], Any[]
+    seen = Set{Int}()
+    for (i, win) in enumerate(d.windows)
+        xa, ya = "x" * _axname(i), "y" * _axname(i)
+        dom = [(i - 1) * (w + gap), (i - 1) * (w + gap) + w]
+        layout[Symbol("xaxis", _axname(i))] = attr(domain=dom, anchor=ya, range=collect(win.xlims),
+                                                  title=attr(text="ν₁"), constrain="domain")
+        layout[Symbol("yaxis", _axname(i))] = attr(anchor=xa, range=collect(win.ylims),
+                                                  title=attr(text="ν₂"), scaleanchor=xa,
+                                                  scaleratio=1, constrain="domain")
+        push!(traces, heatmap(x=win.nu1, y=win.nu2, z=_zrows(win.distance), transpose=false,
+                              colorscale=_DISTANCE_SCALE, zmin=0, zmax=zmax, showscale=i == nw,
+                              colorbar=attr(title=attr(text=Konda._DISTANCE_LABEL, side="right")),
+                              name="Δ", xaxis=xa, yaxis=ya,
+                              hovertemplate="ν₁ = %{x:.4f}<br>ν₂ = %{y:.4f}<br>Δ = %{z:.4f}<extra></extra>"))
+        append!(traces, _resonance_traces(win.lines, d.max_order; xaxis=xa, yaxis=ya, seen=seen))
+        if i == 1 && nw > 1                          # outline of the zoom
+            z = d.windows[2]
+            push!(shapes, attr(type="rect", xref=xa, yref=ya, x0=z.xlims[1], x1=z.xlims[2],
+                               y0=z.ylims[1], y1=z.ylims[2],
+                               line=attr(color=_method_color(:tracking), width=1)))
+        end
+        i == nw && append!(traces, _nearest_traces(d.tunes, [(r.point[1], r.point[2])
+                                                             for r in d.nearest],
+                                                   d.nearest; xaxis=xa, yaxis=ya))
+        push!(traces, _working_point_trace(d.tunes[1], d.tunes[2]; xaxis=xa, yaxis=ya,
+                                           showlegend=i == 1,
+                                           hover="ν₁ = %{x:.6f}<br>ν₂ = %{y:.6f}"))
+        title = Konda._window_title(d, i)
+        isempty(title) || push!(annotations, attr(text=title, xref="paper", yref="paper",
+                                                  x=dom[1] + w / 2, y=1.0, xanchor="center",
+                                                  yanchor="bottom", showarrow=false))
+    end
+    isempty(annotations) || (layout[:annotations] = annotations)
+    isempty(shapes) || (layout[:shapes] = shapes)
+    return _finish(traces, layout; kwargs...)
+end
+
+# one degree of freedom: the distance profile along the tune axis
+function _plot_axis(d::WorkingPointDiagram; kwargs...)
+    win = d.windows[1]
+    colors = Konda._DISTANCE_COLORS
+    traces = GenericTrace[scatter(x=win.nu1, y=vec(win.distance), mode="lines", fill="tozeroy",
+                                  fillcolor=colors[3], line=attr(color=colors[5], width=1.5),
+                                  name="Δ", showlegend=false,
+                                  hovertemplate="ν₁ = %{x:.4f}<br>Δ = %{y:.4f}<extra></extra>")]
+    append!(traces, _resonance_traces(win.lines, d.max_order))
+    # dashed lines along the axis, numbers at the top of the resonance lines
+    ν, h, top = d.tunes[1], Konda._working_point_distance(d), Konda._marker_height(win)
+    append!(traces, _nearest_traces((ν, h), [(r.point[1], h) for r in d.nearest], d.nearest;
+                                    marks=[(r.point[1], top) for r in d.nearest]))
+    push!(traces, _working_point_trace(ν, h; hover="ν₁ = %{x:.6f}<br>Δ = %{y:.4f}"))
+    pad = 0.02 * (win.xlims[2] - win.xlims[1])
+    layout = Layout(xaxis=attr(title=attr(text="ν₁"), range=[win.xlims[1] - pad, win.xlims[2] + pad]),
+                    yaxis=attr(title=attr(text=Konda._DISTANCE_LABEL), range=collect(win.ylims)),
                     hovermode="closest")
     return _finish(traces, layout; kwargs...)
 end

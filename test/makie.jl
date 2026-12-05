@@ -3,7 +3,7 @@
 using Makie
 
 @testset "Makie extension" begin
-    results = (PLOT_SCAN, PLOT_SCANS4[1], PLOT_PP, PLOT_TD, PLOT_AA,
+    results = (PLOT_SCAN, PLOT_SCANS4[1], PLOT_PP, PLOT_TD, PLOT_WPD, PLOT_WPD1, PLOT_AA,
                phase_portrait(PLOT_KA, PLOT_ORBITS))
     for x in results
         spec = Makie.convert_arguments(Makie.Plot{Makie.plot}, x)
@@ -40,4 +40,19 @@ using Makie
     # the eigenfunction angle comes with a colour bar
     @test any(c -> c isa Colorbar, plot(PLOT_PP).figure.content)
     @test !any(c -> c isa Colorbar, plot(phase_portrait(PLOT_KA, PLOT_ORBITS)).figure.content)
+    # working-point diagram: the whole window and the zoom, sharing a distance colour bar
+    content = plot(PLOT_WPD).figure.content
+    axes = filter(c -> c isa Axis, content)
+    @test length(axes) == 2 && count(c -> c isa Colorbar, content) == 1
+    @test [ax.title[] for ax in axes] == ["resonances up to order 6", "around the working point"]
+    legend = only(filter(c -> c isa Legend, content))
+    labels = [e.label[] for g in legend.entrygroups[] for e in g[2]]
+    @test labels[1:2] == ["working point", "3ν₁ − 2ν₂ = 0, Δ = 0.01"] && labels[end] == "order 6"
+    ax = Axis(Figure()[1, 1])
+    plot!(ax, PLOT_WPD; panel=2)
+    @test ax.ylabel[] == "ν₂"
+    # one degree of freedom: the distance profile, no colour bar
+    content = plot(PLOT_WPD1).figure.content
+    @test count(c -> c isa Axis, content) == 1 && !any(c -> c isa Colorbar, content)
+    @test only(filter(c -> c isa Axis, content)).ylabel[] == "Δ to the nearest resonance"
 end

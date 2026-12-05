@@ -10,18 +10,46 @@ each `±n` pair. Accepts a tune vector, a [`LinearNormalization`](@ref), a
 [`KoopmanAnalysis`](@ref) or a [`NormalForm`](@ref).
 """
 function resonance_table(tunes::AbstractVector{<:Real}; max_order::Integer=6, nmax::Integer=20)
-    nd = length(tunes)
     rows = NamedTuple{(:n, :order, :distance),Tuple{Vector{Int},Int,Float64}}[]
-    for t in Iterators.product(ntuple(_ -> -max_order:max_order, nd)...)
-        n = collect(Int, t)
-        ord = sum(abs, n)
-        (1 <= ord <= max_order) || continue
-        n[findfirst(!=(0), n)] > 0 || continue
+    for n in _resonance_vectors(length(tunes), max_order)
         x = dot(n, tunes)
-        push!(rows, (n=n, order=ord, distance=abs(x - round(x))))
+        push!(rows, (n=n, order=sum(abs, n), distance=abs(x - round(x))))
     end
     sort!(rows; by=r -> (r.distance, r.order))
     return rows[1:min(nmax, length(rows))]
+end
+
+# The integer vectors n with 1 ≤ Σ|nₖ| ≤ max_order in nd dimensions, one of each
+# ±n pair (the one whose first nonzero entry is positive).
+function _resonance_vectors(nd::Integer, max_order::Integer)
+    out = Vector{Int}[]
+    for t in Iterators.product(ntuple(_ -> -max_order:max_order, nd)...)
+        n = collect(Int, t)
+        1 <= sum(abs, n) <= max_order || continue
+        n[findfirst(!=(0), n)] > 0 && push!(out, n)
+    end
+    return out
+end
+
+# |n · ν - k| for the resonance n · ν = k nearest to ν among the vectors ns
+function _resonance_distance(ν, ns)
+    d = Inf
+    for n in ns
+        x = sum(n[j] * ν[j] for j in eachindex(n))
+        d = min(d, abs(x - round(x)))
+    end
+    return d
+end
+
+# "3ν₁ − 2ν₂ = 0", "5ν₁ = 1"
+function _resonance_label(n::AbstractVector{<:Integer}, k::Integer)
+    s = ""
+    for (j, c) in enumerate(n)
+        c == 0 && continue
+        term = (abs(c) == 1 ? "" : string(abs(c))) * "ν" * _subscript(j)
+        s = isempty(s) ? (c < 0 ? "−" : "") * term : s * (c < 0 ? " − " : " + ") * term
+    end
+    return s * " = " * (k < 0 ? "−" : "") * string(abs(k))
 end
 
 resonance_table(x; kwargs...) = resonance_table(linear_tunes(x); kwargs...)

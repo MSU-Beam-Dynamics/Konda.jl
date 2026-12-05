@@ -217,9 +217,10 @@ denominators. ``B`` then has several nearby eigenvalues instead of one, the
 linear law ``\mathbf{w} \circ M = B\mathbf{w}`` still holds and describes the
 resonant motion, but ``|w_j|`` alone is no longer invariant.
 
-[`resonance_table`](@ref) lists the resonances nearest a working point, and
-[`driving_terms`](@ref) ranks the terms of ``w_j`` by size together with the
-resonance each drives and its denominator.
+[`resonance_table`](@ref) lists the resonances nearest a working point,
+[`working_point_diagram`](@ref) maps the distance from the nearest resonance
+over the tune plane, and [`driving_terms`](@ref) ranks the terms of ``w_j`` by
+size together with the resonance each drives and its denominator.
 
 ## Frequencies from invariant flows
 

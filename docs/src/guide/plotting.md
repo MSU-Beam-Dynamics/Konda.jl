@@ -1,6 +1,6 @@
 # Plotting
 
-Four functions turn an analysis into a plot-ready result. They need no
+Five functions turn an analysis into a plot-ready result. They need no
 plotting package; their fields are plain arrays, so the results can also be
 plotted with any other engine.
 
@@ -9,6 +9,7 @@ plotted with any other engine.
 | [`amplitude_scan`](@ref) | [`AmplitudeScan`](@ref) | tunes from the Koopman analysis, the normal form and tracking, and the invariant fluctuation, against the starting amplitude |
 | [`phase_portrait`](@ref) | [`PhasePortrait`](@ref) | tracked orbits on the contours of an invariant, optionally over the angle of the eigenfunction |
 | [`tune_diagram`](@ref) | [`TuneDiagram`](@ref) | resonance lines, the working point and tune footprints |
+| [`working_point_diagram`](@ref) | [`WorkingPointDiagram`](@ref) | the distance from the nearest resonance over the tune plane, with the working point and its nearest resonances |
 | [`action_angle`](@ref) | [`ActionAngle`](@ref) | the relative deviation of each action from its mean against its angle along one orbit |
 
 Loading [Makie](https://docs.makie.org) (any backend) or
@@ -82,6 +83,62 @@ plot(tune_diagram(ka4; footprint = scans, methods = (:koopman, :tracking), max_o
 
 The window defaults to the working point and the footprints with a margin of
 0.02; widen it with `xlims` and `ylims` to see more resonances.
+
+## Choosing a working point
+
+`working_point_diagram(x; max_order)` shows how far the working point is from
+the resonances and where the tune plane has more room. The distance from the
+resonance ``\mathbf n\cdot\boldsymbol\nu = k`` is
+``\Delta = |\mathbf n\cdot\boldsymbol\nu - k|``, the measure of
+[`resonance_table`](@ref) and the quantity in the small denominators
+``|\lambda^\alpha - \lambda_j| = 2\sin(\pi\Delta)`` of the analysis. The diagram
+shades every tune by ``\Delta`` of its nearest resonance, white on a resonance
+and green far from all of them, over the half cell ``(0, 1/2)^2`` and over a
+zoom on the working point, where dashed lines join the working point to its
+nearest resonances, numbered as in the legend. An analysis of order ``N`` meets
+the resonances up to order ``N + 1``, so for the order-7 analysis above:
+
+```@example plotting
+wpd = working_point_diagram(ka4; max_order = 8)
+plot(wpd; figure = (size = (850, 560),))
+```
+
+The working point is 0.01 from ``3\nu_1 - 2\nu_2 = 0``, and that sets the
+smallest denominator of the analysis:
+
+```@example plotting
+2sin(π * wpd.nearest[1].distance), ka4.modes[1].min_denominator
+```
+
+The zoom shows a darker pocket just below and to the right of the working
+point. A working point there is almost twice as far from every resonance, and
+the denominators of its analysis grow in proportion:
+
+```@example plotting
+t = [0.2115, 0.3077]
+working_point_diagram(t; max_order = 8).nearest[1]
+```
+
+```@example plotting
+koopman_analysis(TaylorMap(henon_map_4d(t...), 4, 7)).modes[1].min_denominator
+```
+
+A resonance counts only if the map drives it. The 4-D Hénon map is symmetric
+under ``(x_2, p_2) \to -(x_2, p_2)``, so resonances with odd ``n_2`` leave no
+denominator. The diagram shows every resonance; [`driving_terms`](@ref), or the
+analysis of a candidate as above, tells which of them matter.
+
+With one degree of freedom the diagram is the tune axis, with the distance
+profile over it. The Hénon tune 0.215 is 0.065 from ``9\nu_1 = 2``, the
+resonance behind the smallest denominator of the order-9 analysis, and 0.075
+from ``5\nu_1 = 1``:
+
+```@example plotting
+plot(working_point_diagram(ka; max_order = 10); figure = (size = (700, 380),))
+```
+
+`zoom` sets the half-width of the zoom (`zoom = false` leaves it out), `nearest`
+the number of resonances marked, and `xlims`, `ylims` the window.
 
 ## Action against angle
 

@@ -531,6 +531,224 @@ function tune_diagram(x; max_order::Integer=5, footprint=nothing, methods=(:koop
 end
 
 # ---------------------------------------------------------------------------
+# The working point among the resonances
+
+const _NearResonance = NamedTuple{(:n, :k, :order, :distance, :point),
+                                  Tuple{Vector{Int},Int,Int,Float64,Vector{Float64}}}
+const _DistanceWindow = NamedTuple{(:xlims, :ylims, :nu1, :nu2, :distance, :lines),
+                                   Tuple{NTuple{2,Float64},NTuple{2,Float64},Vector{Float64},
+                                         Vector{Float64},Matrix{Float64},Vector{_ResonanceLine}}}
+
+# Shading of the distance from the nearest resonance: one hue, white on a
+# resonance to green far from every resonance. The darkest step keeps black
+# text and markers legible (contrast 6.6 : 1).
+const _DISTANCE_COLORS = ["#ffffff", "#e0f0ea", "#b3dbca", "#7fc0a5", "#4e9f80"]
+
+# legend label of a nearby resonance: "3ν₁ − 2ν₂ = 0, Δ = 0.01"
+_near_label(r) = _resonance_label(r.n, r.k) * ", Δ = " * string(round(r.distance; sigdigits=2))
+
+const _DISTANCE_LABEL = "Δ to the nearest resonance"
+
+# panel titles, needed only when the zoom is drawn beside the whole window
+function _window_title(d, i::Integer)
+    length(d.windows) < 2 && return ""
+    return i == 1 ? "resonances up to order " * string(d.max_order) : "around the working point"
+end
+
+# with one degree of freedom, the height of the numbered markers: on the
+# resonance lines, in the headroom above the distance profile
+_marker_height(w) = w.ylims[1] + 0.955 * (w.ylims[2] - w.ylims[1])
+
+# Δ of the nearest resonance at the working point itself
+_working_point_distance(d) = _resonance_distance(d.tunes, _resonance_vectors(length(d.tunes),
+                                                                             d.max_order))
+
+# the half cell of signed tunes that holds ν, or the given limits
+_cell_limits(::Nothing, ν::Real) = ν < 0 ? (-0.5, 0.0) : (0.0, 0.5)
+_cell_limits(lims, ::Real) = (Float64(lims[1]), Float64(lims[2]))
+
+# half-width of the zoom on the working point: room for the nearest resonances
+function _zoom_halfwidth(zoom, wp, near)
+    zoom === false && return 0.0
+    (zoom === nothing || zoom === true) || return Float64(zoom)
+    far = maximum((maximum(abs, r.point .- wp) for r in near); init=0.0)
+    return max(0.01, 2.5 * far)
+end
+
+# the distance from the nearest resonance on an m × m grid over a region of the
+# tune plane, with the resonance lines crossing it
+function _distance_window(ns, max_order, xl, yl, m)
+    g1, g2 = collect(range(xl...; length=m)), collect(range(yl...; length=m))
+    dist = [_resonance_distance((a, b), ns) for a in g1, b in g2]
+    return _DistanceWindow((xl, yl, g1, g2, dist, _resonance_lines(max_order, xl, yl)))
+end
+
+"""
+    WorkingPointDiagram
+
+The working point among the resonances, with the distance from the nearest
+resonance everywhere around it, computed by [`working_point_diagram`](@ref).
+It shows how much room the working point has, and where in the tune plane
+(or along the tune axis) there is more.
+
+The distance from the resonance `n · ν = k` is `Δ = |n · ν - k|`, the measure
+of [`resonance_table`](@ref). It is the quantity in the small denominators of
+the Koopman analysis and the normal form, `|λᵅ - λⱼ| = 2 sin(π Δ)`, so the
+`min_denominator` of an analysis is `2 sin(π Δ)` for the nearest resonance
+that the map drives within the truncation order (one it does not drive, for
+example by symmetry, leaves no denominator). The distance along the diagram is
+`Δ / |n|`.
+
+Fields:
+
+- `tunes`: the working point, one tune per degree of freedom (one or two);
+- `max_order`: the resonances considered have `1 ≤ Σ|nⱼ| ≤ max_order`;
+- `windows`: the regions drawn, as named tuples
+  `(xlims, ylims, nu1, nu2, distance, lines)`. With two degrees of freedom the
+  first is the whole window of the tune plane and the second, if present, a
+  zoom on the working point; `distance[i, k]` is `Δ` of the nearest resonance
+  at the tunes `(nu1[i], nu2[k])`, and `lines` are the resonances as segments
+  `(n, k, order, x, y)` clipped to the region, lowest order first. With one
+  degree of freedom there is one window: `xlims` is the range of `ν₁`, `ylims`
+  that of the distance, `nu2` is empty, `distance` has one column (the
+  distance at `nu1[i]`) and `lines` are vertical segments at `ν₁ = k/n₁`;
+- `nearest`: the resonances closest to the working point, nearest first, as
+  named tuples `(n, k, order, distance, point)`, where `point` is the closest
+  point of the resonance to the working point.
+
+`plot(diagram)` shades each window by the distance, draws the resonance lines
+and the working point, and in the zoom (or along the tune axis) joins the
+working point to each of the nearest resonances with a dashed line. Each of
+them is numbered, at the end of its dashed line in the zoom and at the top of
+its line along the tune axis, and the legend gives the resonance and its
+distance for each number.
+
+# Examples
+
+```julia-repl
+julia> wpd = working_point_diagram([0.21, 0.31])
+WorkingPointDiagram(working point [0.21, 0.31], resonances up to order 5, nearest 3ν₁ − 2ν₂ = 0 at distance 0.01)
+
+julia> [(r.n, r.k, round(r.distance; digits=4)) for r in wpd.nearest]
+3-element Vector{Tuple{Vector{Int64}, Int64, Float64}}:
+ ([3, -2], 0, 0.01)
+ ([1, -4], -1, 0.03)
+ ([2, 2], 1, 0.04)
+
+julia> wpd.nearest[1].point                            # closest point of 3ν₁ − 2ν₂ = 0
+2-element Vector{Float64}:
+ 0.20769230769230768
+ 0.31153846153846154
+
+julia> [w.xlims for w in wpd.windows]                  # the half cell, then the zoom
+2-element Vector{Tuple{Float64, Float64}}:
+ (0.0, 0.5)
+ (0.185, 0.235)
+
+julia> ka = koopman_analysis(TaylorMap(henon_map(0.215), 2, 9));
+
+julia> working_point_diagram(ka; max_order=6)          # one degree of freedom
+WorkingPointDiagram(working point [0.215], resonances up to order 6, nearest 5ν₁ = 1 at distance 0.075)
+
+julia> plot(wpd);                                      # with CairoMakie or PlotlyJS loaded
+```
+"""
+struct WorkingPointDiagram
+    tunes::Vector{Float64}             # working point, one tune per degree of freedom (one or two)
+    max_order::Int                     # resonances n · ν = k with 1 ≤ Σ|nⱼ| ≤ max_order
+    windows::Vector{_DistanceWindow}   # (xlims, ylims, nu1, nu2, distance, lines): whole window, then the zoom
+    nearest::Vector{_NearResonance}    # (n, k, order, distance, point): closest resonances, nearest first
+end
+
+function Base.show(io::IO, d::WorkingPointDiagram)
+    print(io, "WorkingPointDiagram(working point ", round.(d.tunes; digits=6),
+          ", resonances up to order ", d.max_order)
+    if !isempty(d.nearest)
+        r = d.nearest[1]
+        print(io, ", nearest ", _resonance_label(r.n, r.k), " at distance ",
+              round(r.distance; sigdigits=3))
+    end
+    print(io, ")")
+end
+
+"""
+    working_point_diagram(x; max_order=5, nearest=3, xlims=nothing, ylims=nothing,
+                          zoom=nothing, n=nothing) -> WorkingPointDiagram
+
+The working point among the resonances `n · ν = k` with `Σ|nⱼ| ≤ max_order`,
+with the distance `Δ = |n · ν - k|` from the nearest resonance computed over
+the whole window, ready for `plot`. It is meant for choosing a working point:
+the shading shows how far the working point is from every resonance and where
+the tune plane has more room, and the `nearest` closest resonances are marked
+with their distances.
+
+`x` gives the working point, with one or two degrees of freedom: a tune vector,
+a [`LinearNormalization`](@ref), a [`KoopmanAnalysis`](@ref), a
+[`NormalForm`](@ref) or an [`AmplitudeScan`](@ref).
+
+The window defaults to the half cell of signed tunes that holds the working
+point, `(0, 1/2)` or `(-1/2, 0)` in each tune; the diagram repeats with period
+1 and is mirror-symmetric about the integers and half-integers. `xlims` and
+`ylims` change it. With two degrees of freedom a second window zooms on the
+working point, a square of half-width `zoom` around it; by default it is wide
+enough to show the nearest resonances, and `zoom = false` leaves it out. With
+one degree of freedom the diagram is the tune axis with the resonances
+`ν₁ = k/n₁` and the distance profile over it, and `ylims` sets the range of the
+distance. The distance is evaluated on `n × n` grid points (default 201) per
+window for two degrees of freedom and on `n` points (default 1001) for one.
+
+A Koopman analysis or normal form at truncation order `N` meets the
+resonances of order up to `N + 1`, and divides by `2 sin(π Δ)` for those the
+map drives, so `max_order = N + 1` shows every resonance that can limit that
+analysis. See [`tune_diagram`](@ref) for
+tune footprints around a chosen working point, and [`resonance_table`](@ref)
+for the same distances as a table.
+"""
+function working_point_diagram(x; max_order::Integer=5, nearest::Integer=3, xlims=nothing,
+                               ylims=nothing, zoom=nothing, n=nothing)
+    wp = _working_point(x)
+    nd = length(wp)
+    nd in (1, 2) || throw(ArgumentError(
+        "a working-point diagram needs one or two degrees of freedom, got $nd"))
+    max_order >= 1 || throw(ArgumentError("max_order must be positive"))
+    nearest >= 0 || throw(ArgumentError("nearest must be non-negative"))
+    ns = _resonance_vectors(nd, max_order)
+
+    # each resonance once, at its lowest order (gcd of n and k equal to 1), with the
+    # foot of the perpendicular from the working point on n · ν = k
+    near = _NearResonance[]
+    for v in ns
+        s = dot(v, wp)
+        k = round(Int, s)
+        gcd([v; k]) == 1 || continue
+        push!(near, (n=v, k=k, order=sum(abs, v), distance=abs(s - k),
+                     point=wp .- ((s - k) / dot(v, v)) .* v))
+    end
+    sort!(near; by=r -> (r.distance, r.order))
+    near = near[1:min(Int(nearest), length(near))]
+
+    xl = _cell_limits(xlims, wp[1])
+    if nd == 2
+        m = n === nothing ? 201 : Int(n)
+        windows = [_distance_window(ns, max_order, xl, _cell_limits(ylims, wp[2]), m)]
+        h = _zoom_halfwidth(zoom, wp, near)
+        lims(c) = (round(c - h; digits=10), round(c + h; digits=10))
+        h > 0 && push!(windows, _distance_window(ns, max_order, lims(wp[1]), lims(wp[2]), m))
+    else
+        m = n === nothing ? 1001 : Int(n)
+        g1 = collect(range(xl...; length=m))
+        dist = reshape([_resonance_distance((a,), ns) for a in g1], :, 1)
+        yl = ylims === nothing ? (0.0, 1.1 * maximum(dist)) : (Float64(ylims[1]), Float64(ylims[2]))
+        lines = _ResonanceLine[]
+        for o in 1:max_order, k in ceil(Int, o * xl[1]):floor(Int, o * xl[2])
+            gcd(o, k) == 1 && push!(lines, (n=[o], k=k, order=o, x=(k / o, k / o), y=yl))
+        end
+        windows = [_DistanceWindow((xl, yl, g1, Float64[], dist, lines))]
+    end
+    return WorkingPointDiagram(wp, Int(max_order), windows, near)
+end
+
+# ---------------------------------------------------------------------------
 # Action and angle along an orbit
 
 const _ActionSeries = NamedTuple{(:method, :angle, :action, :deviation),

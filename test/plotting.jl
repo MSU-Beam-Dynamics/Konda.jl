@@ -15,6 +15,9 @@ const PLOT_KA4 = koopman_analysis(TaylorMap(PLOT_F4, 4, 5))
 const PLOT_SCANS4 = [amplitude_scan(PLOT_KA4, 0:0.04:0.12; map=PLOT_F4, direction=d, nturns=256)
                      for d in ([1, 0, 0.01, 0], [0.01, 0, 1, 0])]
 const PLOT_TD = tune_diagram(PLOT_KA4; footprint=PLOT_SCANS4, methods=(:koopman, :tracking))
+# an analysis of order N meets the resonances up to order N + 1
+const PLOT_WPD = working_point_diagram(PLOT_KA4; max_order=6)
+const PLOT_WPD1 = working_point_diagram(PLOT_KA; max_order=6)
 
 @testset "plot data" begin
     s = PLOT_SCAN
@@ -80,6 +83,64 @@ const PLOT_TD = tune_diagram(PLOT_KA4; footprint=PLOT_SCANS4, methods=(:koopman,
     @test tune_diagram(PLOT_SCANS4[1]).footprints[1].method == :koopman
     @test_throws ArgumentError tune_diagram(PLOT_KA)
     @test_throws ArgumentError tune_diagram(PLOT_KA4; footprint=PLOT_SCANS4[1], methods=(:naff,))
+
+    # working-point diagram, two degrees of freedom
+    wpd = PLOT_WPD
+    @test wpd.tunes ≈ [0.21, 0.31] && wpd.max_order == 6
+    r = wpd.nearest[1]
+    @test r.n == [3, -2] && r.k == 0 && r.order == 5 && r.distance ≈ 0.01
+    # the smallest denominator of the analysis is that of the nearest resonance
+    @test 2sin(π * r.distance) ≈ PLOT_KA4.modes[1].min_denominator rtol = 1e-10
+    @test length(wpd.nearest) == 3 && issorted([x.distance for x in wpd.nearest])
+    @test [x.distance for x in wpd.nearest] ≈
+          [t.distance for t in resonance_table(PLOT_KA4; max_order=6, nmax=3)]
+    for x in wpd.nearest        # the closest point of the resonance, at Δ / |n|
+        @test abs(dot(x.n, x.point) - x.k) < 1e-12
+        @test norm(x.point - wpd.tunes) ≈ x.distance / norm(x.n)
+    end
+    whole, zoom = wpd.windows
+    @test whole.xlims == whole.ylims == (0.0, 0.5) && size(whole.distance) == (201, 201)
+    for (i, k) in ((40, 130), (150, 17), (201, 1))
+        @test whole.distance[i, k] ≈ resonance_table([whole.nu1[i], whole.nu2[k]];
+                                                     max_order=6, nmax=1)[1].distance atol = 1e-14
+    end
+    # the zoom is centred on the working point and holds the nearest resonances
+    @test sum(zoom.xlims) / 2 ≈ 0.21 && sum(zoom.ylims) / 2 ≈ 0.31
+    @test all(zoom.xlims[1] < x.point[1] < zoom.xlims[2] &&
+              zoom.ylims[1] < x.point[2] < zoom.ylims[2] for x in wpd.nearest)
+    @test (3, -2) in [(l.n[1], l.n[2]) for l in zoom.lines]
+    for w in wpd.windows, l in w.lines
+        @test all(abs(l.n[1] * l.x[i] + l.n[2] * l.y[i] - l.k) < 1e-12 for i in 1:2)
+    end
+    @test length(working_point_diagram([0.21, 0.31]; zoom=false).windows) == 1
+    @test working_point_diagram([0.21, 0.31]; zoom=0.05).windows[2].xlims == (0.16, 0.26)
+    @test size(working_point_diagram([0.21, 0.31]; n=21).windows[2].distance) == (21, 21)
+    @test occursin("nearest 3ν₁ − 2ν₂ = 0 at distance 0.01", sprint(show, wpd))
+    # negative tunes: the half cell below zero; a working point on a resonance
+    wn = working_point_diagram([-0.3, 0.2])
+    @test wn.windows[1].xlims == (-0.5, 0.0) && wn.windows[1].ylims == (0.0, 0.5)
+    @test wn.nearest[1].distance < 1e-12 && wn.nearest[1].point ≈ [-0.3, 0.2]
+    @test wn.windows[2].xlims[2] - wn.windows[2].xlims[1] > 0
+    @test isempty(working_point_diagram([0.21, 0.31]; nearest=0).nearest)
+    @test_throws ArgumentError working_point_diagram([0.1, 0.2, 0.3])
+    @test_throws ArgumentError working_point_diagram([0.2]; max_order=0)
+    @test_throws ArgumentError working_point_diagram([0.2]; nearest=-1)
+
+    # one degree of freedom: the tune axis
+    w1 = PLOT_WPD1
+    @test w1.nearest[1].n == [5] && w1.nearest[1].k == 1 && w1.nearest[1].distance ≈ 0.075
+    @test w1.nearest[1].point ≈ [0.2]
+    @test length(w1.windows) == 1 && isempty(w1.windows[1].nu2)
+    @test size(w1.windows[1].distance) == (1001, 1)
+    @test Konda._working_point_distance(w1) ≈ 0.075
+    @test all(l.x[1] == l.x[2] == l.k / l.n[1] for l in w1.windows[1].lines)
+    @test [l.k // l.n[1] for l in w1.windows[1].lines if l.order == 5] == [1 // 5, 2 // 5]
+    # order 9 meets 9ν₁ = 2, at 0.065
+    w10 = working_point_diagram(PLOT_KA; max_order=10)
+    @test 2sin(π * w10.nearest[1].distance) ≈ PLOT_KA.modes[1].min_denominator rtol = 1e-10
+    @test Konda._resonance_label([3, -2], 0) == "3ν₁ − 2ν₂ = 0"
+    @test Konda._resonance_label([-1, 4], -1) == "−ν₁ + 4ν₂ = −1"
+    @test Konda._resonance_label([5], 1) == "5ν₁ = 1"
 
     aa = PLOT_AA
     @test [x.method for x in aa.series] == [:linear, :koopman, :normal_form]

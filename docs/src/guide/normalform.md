@@ -54,6 +54,10 @@ closest to a working point, up to a given order. It accepts a tune vector, a
 resonance_table([0.21, 0.31]; max_order = 4, nmax = 5)
 ```
 
+[`working_point_diagram`](@ref) draws the same distances over the whole tune
+plane, to compare the working point with its neighbourhood: see
+[Choosing a working point](@ref).
+
 Being close to a resonance matters only if the map drives it.
 [`driving_terms`](@ref) ranks the terms of the eigenfunction by their size at a
 given amplitude, and reports the resonance each one drives and its distance

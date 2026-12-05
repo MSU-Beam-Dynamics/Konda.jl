@@ -10,12 +10,12 @@ module KondaMakieExt
 # the axes itself and any backend (CairoMakie, GLMakie, WGLMakie) can draw it.
 
 using Konda
-using Konda: AmplitudeScan, PhasePortrait, TuneDiagram, ActionAngle,
+using Konda: AmplitudeScan, PhasePortrait, TuneDiagram, WorkingPointDiagram, ActionAngle,
              _method_color, _method_label, _subscript
 using Makie
 const S = Makie.SpecApi
 
-const KondaPlot = Union{AmplitudeScan,PhasePortrait,TuneDiagram,ActionAngle}
+const KondaPlot = Union{AmplitudeScan,PhasePortrait,TuneDiagram,WorkingPointDiagram,ActionAngle}
 
 # One axis of a figure: its attributes and the plots in it. For example
 #
@@ -38,9 +38,12 @@ struct FigureLayout
     panels::Matrix{Panel}              # panels on the figure grid
     legend::Vector{Tuple{Any,String}}  # (legend element, label) pairs
     legend_side::Symbol                # :bottom or :right
-    colorbar::Union{Nothing,Makie.BlockSpec}  # colour bar for the angle, or nothing
+    colorbar::Union{Nothing,Makie.BlockSpec}  # colour bar (angle, distance), or nothing
     linkx::Bool                        # link the x axes of all panels
+    legend_columns::Int                # 1: one row (:bottom) or column (:right); more: that many columns, filled row by row
 end
+FigureLayout(panels, legend, side, colorbar, linkx) =
+    FigureLayout(panels, legend, side, colorbar, linkx, 1)
 
 _ink() = try
     Makie.to_color(Makie.to_value(Makie.theme(:textcolor)))
@@ -162,19 +165,33 @@ function _order_style(order, max_order)
     return (color=Makie.to_color(st.color), linewidth=st.linewidth)
 end
 
-function _layout(td::TuneDiagram)
+# resonance lines, one LineSegments per order, low orders drawn on top
+function _resonance_plots(lines, max_order)
     plots = Makie.PlotSpec[]
-    legend = Tuple{Any,String}[]
-    orders = sort!(unique(l.order for l in td.lines))
-    for ord in reverse(orders)                       # low orders on top
+    for ord in reverse(sort!(unique(l.order for l in lines)))
         pts = Makie.Point2d[]
-        for l in td.lines
+        for l in lines
             l.order == ord || continue
             push!(pts, Makie.Point2d(l.x[1], l.y[1]), Makie.Point2d(l.x[2], l.y[2]))
         end
-        st = _order_style(ord, td.max_order)
+        st = _order_style(ord, max_order)
         push!(plots, S.LineSegments(pts; color=st.color, linewidth=st.linewidth))
     end
+    return plots
+end
+
+function _order_legend(orders, max_order)
+    return Tuple{Any,String}[(LineElement(color=st.color, linewidth=st.linewidth), "order $ord")
+                             for ord in orders for st in (_order_style(ord, max_order),)]
+end
+
+_working_point_plot(x, y) = S.Scatter([x], [y]; marker=:xcross, markersize=16, color=_ink(),
+                                      strokecolor=:white, strokewidth=1.5)
+_working_point_entry() = (_marker_element(_ink(); marker=:xcross, markersize=12), "working point")
+
+function _layout(td::TuneDiagram)
+    plots = _resonance_plots(td.lines, td.max_order)
+    legend = Tuple{Any,String}[]
     seen = Set{Symbol}()
     for fp in Konda._draw_order(td.footprints)
         m = fp.method
@@ -192,15 +209,88 @@ function _layout(td::TuneDiagram)
         end
         push!(seen, m)
     end
-    push!(plots, S.Scatter([td.tunes[1]], [td.tunes[2]]; marker=:xcross, markersize=16,
-                           color=_ink(), strokecolor=:white, strokewidth=1.5))
-    pushfirst!(legend, (_marker_element(_ink(); marker=:xcross, markersize=12), "working point"))
-    for ord in orders
-        st = _order_style(ord, td.max_order)
-        push!(legend, (LineElement(color=st.color, linewidth=st.linewidth), "order $ord"))
-    end
+    push!(plots, _working_point_plot(td.tunes[1], td.tunes[2]))
+    pushfirst!(legend, _working_point_entry())
+    append!(legend, _order_legend(sort!(unique(l.order for l in td.lines)), td.max_order))
     ax = Dict{Symbol,Any}(:xlabel => "ν₁", :ylabel => "ν₂", :limits => (td.xlims, td.ylims),
                           :aspect => DataAspect())
+    return FigureLayout(reshape([Panel(ax, plots)], 1, 1), legend, :right, nothing, false)
+end
+
+# Dashed lines from the working point to the nearest resonances, and a white
+# disc with the number of each resonance at `marks` (by default the ends of the
+# lines); the legend entries key the numbers to the resonances and distances.
+function _nearest_plots(wp, ends, marks=ends)
+    isempty(ends) && return Makie.PlotSpec[]
+    segs = [p for q in ends for p in (Makie.Point2d(wp...), Makie.Point2d(q...))]
+    xs, ys = first.(marks), last.(marks)
+    return Makie.PlotSpec[S.LineSegments(segs; color=_ink(), linestyle=:dash, linewidth=1.25),
+                          S.Scatter(xs, ys; marker=:circle, markersize=17, color=:white,
+                                    strokecolor=_ink(), strokewidth=1),
+                          S.Text(xs, ys; text=string.(eachindex(ends)), align=(:center, :center),
+                                 fontsize=10, color=_ink())]
+end
+
+function _nearest_legend(nearest)
+    disc = MarkerElement(marker=:circle, markersize=15, color=:white, strokecolor=_ink(),
+                         strokewidth=1)
+    return Tuple{Any,String}[i <= 9 ?
+        ([disc, MarkerElement(marker=Char('0' + i), markersize=8, color=_ink())],
+         Konda._near_label(r)) :
+        (disc, "$i: " * Konda._near_label(r)) for (i, r) in enumerate(nearest)]
+end
+
+function _layout(d::WorkingPointDiagram)
+    length(d.tunes) == 1 && return _layout_axis(d)
+    cmap = Makie.cgrad(Makie.to_color.(Konda._DISTANCE_COLORS))
+    crange = (0.0, max(maximum(d.windows[1].distance), eps()))
+    nw = length(d.windows)
+    panels = Matrix{Panel}(undef, 1, nw)
+    colorbar = nothing
+    for (i, w) in enumerate(d.windows)
+        hm = S.Heatmap(w.nu1, w.nu2, w.distance; colormap=cmap, colorrange=crange)
+        colorbar === nothing && (colorbar = S.Colorbar(hm; label=Konda._DISTANCE_LABEL))
+        plots = Makie.PlotSpec[hm]
+        append!(plots, _resonance_plots(w.lines, d.max_order))
+        if i == 1 && nw > 1                          # outline of the zoom
+            (x0, x1), (y0, y1) = d.windows[2].xlims, d.windows[2].ylims
+            push!(plots, S.Lines([x0, x1, x1, x0, x0], [y0, y0, y1, y1, y0]; color=_ink(),
+                                 linewidth=1))
+        end
+        i == nw && append!(plots, _nearest_plots(d.tunes, [(r.point[1], r.point[2])
+                                                           for r in d.nearest]))
+        push!(plots, _working_point_plot(d.tunes[1], d.tunes[2]))
+        ax = Dict{Symbol,Any}(:xlabel => "ν₁", :ylabel => "ν₂", :limits => (w.xlims, w.ylims),
+                              :aspect => DataAspect(), :title => Konda._window_title(d, i))
+        panels[1, i] = Panel(ax, plots)
+    end
+    orders = sort!(unique(l.order for w in d.windows for l in w.lines))
+    legend = [_working_point_entry(); _nearest_legend(d.nearest);
+              _order_legend(orders, d.max_order)]
+    # below the panels in rows of up to four: working point, nearest resonances, orders
+    return FigureLayout(panels, legend, :bottom, colorbar, false, cld(length(legend), 4))
+end
+
+# one degree of freedom: the distance profile along the tune axis
+function _layout_axis(d::WorkingPointDiagram)
+    w = d.windows[1]
+    colors = Makie.to_color.(Konda._DISTANCE_COLORS)
+    dist = vec(w.distance)
+    plots = Makie.PlotSpec[S.Band(w.nu1, zero(dist), dist; color=colors[3]),
+                           S.Lines(w.nu1, dist; color=colors[5], linewidth=1.5)]
+    append!(plots, _resonance_plots(w.lines, d.max_order))
+    # dashed lines along the axis, numbers at the top of the resonance lines (the
+    # nearest resonance can be too close to the working point to mark beside it)
+    ν, h, top = d.tunes[1], Konda._working_point_distance(d), Konda._marker_height(w)
+    append!(plots, _nearest_plots((ν, h), [(r.point[1], h) for r in d.nearest],
+                                  [(r.point[1], top) for r in d.nearest]))
+    push!(plots, _working_point_plot(ν, h))
+    legend = [_working_point_entry(); _nearest_legend(d.nearest);
+              _order_legend(sort!(unique(l.order for l in w.lines)), d.max_order)]
+    # a little room beyond the window for the markers of resonances on its edges
+    pad = 0.02 * (w.xlims[2] - w.xlims[1])
+    ax = Dict{Symbol,Any}(:xlabel => "ν₁", :ylabel => Konda._DISTANCE_LABEL,
+                          :limits => ((w.xlims[1] - pad, w.xlims[2] + pad), w.ylims))
     return FigureLayout(reshape([Panel(ax, plots)], 1, 1), legend, :right, nothing, false)
 end
 
@@ -236,6 +326,10 @@ function _gridspec(L::FigureLayout)
         labels = [l for (_, l) in L.legend]
         if L.legend_side === :right
             push!(content, (1:nr, ncol + 1) => S.Legend(elements, labels; framevisible=false))
+        elseif L.legend_columns > 1
+            push!(content, (nr + 1, 1:ncol) => S.Legend(elements, labels; nbanks=L.legend_columns,
+                                                        framevisible=false, tellwidth=false,
+                                                        tellheight=true))
         else
             push!(content, (nr + 1, 1:ncol) => S.Legend(elements, labels; orientation=:horizontal,
                                                         framevisible=false, tellwidth=false,
@@ -252,9 +346,11 @@ Makie.convert_arguments(::Type{<:Makie.AbstractPlot}, x::KondaPlot) = _gridspec(
     plot!(ax::Makie.Axis, x; panel=1)
 
 Draw one panel of a Konda result into an existing axis: the only panel of a
-`PhasePortrait`, `TuneDiagram` or `ActionAngle`; for an `AmplitudeScan`,
-`panel = (row, column)` or a linear index into its grid of panels (row 1 the
-tunes, row 2 the invariant fluctuation, one column per degree of freedom).
+`PhasePortrait`, `TuneDiagram` or `ActionAngle`; for a `WorkingPointDiagram`,
+`panel = 1` for the whole window and `panel = 2` for the zoom on the working
+point; for an `AmplitudeScan`, `panel = (row, column)` or a linear index into
+its grid of panels (row 1 the tunes, row 2 the invariant fluctuation, one
+column per degree of freedom).
 Axis labels are set when the axis has none, and the log scale of the
 fluctuation panel when the axis is still linear.
 """

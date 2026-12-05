@@ -51,6 +51,10 @@ save_figure("henon_eigenfunction", phase_portrait(ka, orbits[1:6]; angle=true);
 # action against angle along one orbit: flat for an exact invariant
 save_figure("henon_action_angle", action_angle(ka, orbits[4]; normal_form=nf))
 
+# the tune among the resonances an order-9 analysis meets (orders up to 10)
+save_figure("henon_working_point", working_point_diagram(ka; max_order=10);
+            figure=(size=(700, 380),))
+
 # --- two degrees of freedom: the 4-D Hénon map -----------------------------------
 
 F = henon_map_4d(0.21, 0.31)
@@ -64,3 +68,8 @@ save_figure("henon4d_amplitude_scan", scans[1]; figure=(size=(900, 600),))
 save_figure("henon4d_tune_diagram",
             tune_diagram(ka4; footprint=scans, methods=(:koopman, :tracking), max_order=5);
             figure=(size=(700, 550),))
+
+# how far the working point is from the resonances (orders up to 8 for the
+# order-7 analysis), over the half cell and in a zoom on the working point
+save_figure("henon4d_working_point", working_point_diagram(ka4; max_order=8);
+            figure=(size=(850, 560),))

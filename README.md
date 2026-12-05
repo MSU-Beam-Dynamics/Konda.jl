@@ -105,7 +105,7 @@ contributors.
 
 ## Plotting
 
-Four functions turn an analysis into a plot-ready result. They need no
+Five functions turn an analysis into a plot-ready result. They need no
 plotting package, and their fields are plain arrays:
 
 | Function | Result | Figure |
@@ -113,6 +113,7 @@ plotting package, and their fields are plain arrays:
 | `amplitude_scan(ka, amplitudes; map, normal_form)` | `AmplitudeScan` | tunes from the Koopman analysis, the normal form and NAFF on tracking, and the invariant fluctuation, against the starting amplitude |
 | `phase_portrait(ka, orbits; angle)` | `PhasePortrait` | tracked orbits on the contours of the Koopman action, optionally over the eigenfunction angle $\arg w$ |
 | `tune_diagram(ka; footprint, max_order)` | `TuneDiagram` | resonance lines, the working point and tune footprints |
+| `working_point_diagram(ka; max_order)` | `WorkingPointDiagram` | the distance $\Delta$ of every tune from its nearest resonance, shaded over the tune plane (or drawn along the tune axis), with the working point and its nearest resonances marked: for choosing a working point |
 | `action_angle(ka, orbit; normal_form)` | `ActionAngle` | relative deviation of each action from its mean against its angle along one orbit |
 
 Load [Makie](https://docs.makie.org) (with any backend) or
@@ -132,6 +133,7 @@ orbits = [orbit(f, [a, 0.0], 1000) for a in 0.05:0.05:0.4]
 
 plot(scan)                                   # tunes over invariant fluctuation
 plot(phase_portrait(ka, orbits))             # orbits on the invariant contours
+plot(working_point_diagram([0.21, 0.31]))    # room around a working point
 
 fig = Figure(size = (1100, 500))             # results as parts of a larger figure
 plot(fig[1, 1], scan)
@@ -154,7 +156,11 @@ Lattices work the same way: pass `map = transverse_map(ring, beam)` to
 `amplitude_scan`, and give the scan direction a small component in the other
 plane (`direction = [1, 0, 0.01, 0]`) so that both tunes are defined along it.
 Several scans make a footprint:
-`tune_diagram(ka; footprint = [scan_x, scan_y, scan_xy])`.
+`tune_diagram(ka; footprint = [scan_x, scan_y, scan_xy])`. To choose the
+working point itself, `working_point_diagram(ka; max_order = N + 1)` shades the
+tune plane by the distance from the nearest resonance of order up to `N + 1`,
+the resonances an order-`N` analysis can divide by, and marks the resonances
+closest to the working point.
 [`examples/plotting.jl`](examples/plotting.jl) draws every figure with either
 engine. Makie and PlotlyBase are weak dependencies: the plotting code loads
 only when one of them is loaded.
@@ -172,7 +178,7 @@ only when one of them is loaded.
 | **Frequencies from invariants** | `invariant_flow_tunes`: tunes from one or several invariants by Hamiltonian flows (Danilov's formula and its multi-dimensional extension); `hamiltonian_flow` |
 | **Reference tools** | `orbit`, `naff`, `tune_naff`, `invariant_fluctuation`, `edmd_matrix` (data-driven Koopman matrix on the same basis, block upper triangular like the Taylor-map matrix) |
 | **Models** | `henon_map`, `henon_map_4d`, `sextupole_octupole_map`, `cubic_map`, `mcmillan_map`, `mcmillan_map_4d` and their invariants |
-| **Plotting** | `amplitude_scan`, `phase_portrait`, `tune_diagram`, `action_angle`: plot-ready results that `plot` draws with Makie or PlotlyBase/PlotlyJS |
+| **Plotting** | `amplitude_scan`, `phase_portrait`, `tune_diagram`, `working_point_diagram`, `action_angle`: plot-ready results that `plot` draws with Makie or PlotlyBase/PlotlyJS |
 
 Every exported name has a docstring (`?koopman_analysis`).
 

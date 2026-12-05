@@ -43,7 +43,8 @@ export edmd_matrix
 export henon_map, henon_map_4d, mcmillan_map, mcmillan_invariant,
        mcmillan_map_4d, mcmillan_invariants_4d, cubic_map, sextupole_octupole_map
 export AmplitudeScan, amplitude_scan, PhasePortrait, phase_portrait,
-       TuneDiagram, tune_diagram, ActionAngle, action_angle
+       TuneDiagram, tune_diagram, WorkingPointDiagram, working_point_diagram,
+       ActionAngle, action_angle
 
 include("basis.jl")
 include("taylormap.jl")

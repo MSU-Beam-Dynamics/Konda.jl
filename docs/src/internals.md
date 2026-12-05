@@ -20,15 +20,15 @@ Each file in `src/` depends only on the files above it:
 | `flow.jl` | Hamiltonian flows of invariants and [`invariant_flow_tunes`](@ref) |
 | `edmd.jl` | [`edmd_matrix`](@ref) |
 | `models.jl` | model maps and their invariants |
-| `plotdata.jl` | the plot-ready results and the colours and labels both plotting extensions share |
+| `plotdata.jl` | the plot-ready results and the colours, labels and distance shading both plotting extensions share |
 
 The extensions in `ext/` load when their trigger package is loaded:
 
 | Extension | Trigger | Adds |
 |---|---|---|
 | `KondaTrackPadExt` | TrackPad | `TaylorMap(lattice, beam)`, [`closed_orbit`](@ref), [`transverse_map`](@ref) |
-| `KondaMakieExt` | Makie | `plot`, `plot(fig[i, j], x)`, `plot!(ax, x; panel)` for the four results |
-| `KondaPlotlyBaseExt` | PlotlyBase | `Plot(x; layout...)` for the four results |
+| `KondaMakieExt` | Makie | `plot`, `plot(fig[i, j], x)`, `plot!(ax, x; panel)` for the five results |
+| `KondaPlotlyBaseExt` | PlotlyBase | `Plot(x; layout...)` for the five results |
 
 `closed_orbit` and `transverse_map` are declared in `src/Konda.jl` as empty
 functions with docstrings, so that they can be exported; the TrackPad

@@ -130,6 +130,8 @@ phase_portrait
 PhasePortrait
 tune_diagram
 TuneDiagram
+working_point_diagram
+WorkingPointDiagram
 action_angle
 ActionAngle
 ```

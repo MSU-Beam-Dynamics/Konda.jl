@@ -3,7 +3,7 @@
 using PlotlyBase
 
 @testset "PlotlyBase extension" begin
-    results = (PLOT_SCAN, PLOT_SCANS4[1], PLOT_PP, PLOT_TD, PLOT_AA,
+    results = (PLOT_SCAN, PLOT_SCANS4[1], PLOT_PP, PLOT_TD, PLOT_WPD, PLOT_WPD1, PLOT_AA,
                phase_portrait(PLOT_KA, PLOT_ORBITS))
     for x in results
         p = PlotlyBase.Plot(x)
@@ -40,6 +40,22 @@ using PlotlyBase
     @test count(t -> startswith(string(t[:name]), "order"), p.data) ==
           length(unique(l.order for l in PLOT_TD.lines))
     @test p.layout[:yaxis][:scaleanchor] == "x"
+    @test any(t -> "3ν₁ − 2ν₂ = 0" in t[:text], filter(t -> haskey(t, :text), p.data))
+    # working-point diagram: two equal-scale panels, one colour scale, the zoom outlined
+    p = PlotlyBase.Plot(PLOT_WPD)
+    hms = filter(t -> t[:type] == "heatmap", p.data)
+    @test length(hms) == 2 && [t[:showscale] for t in hms] == [false, true]
+    @test hms[1][:zmax] == hms[2][:zmax] == maximum(PLOT_WPD.windows[1].distance)
+    @test hms[2][:z][3][5] ≈ PLOT_WPD.windows[2].distance[5, 3] rtol = 1e-5
+    @test p.layout[:yaxis2][:scaleanchor] == "x2"
+    rect = only(p.layout[:shapes])
+    @test (rect[:x0], rect[:x1]) == PLOT_WPD.windows[2].xlims
+    names = [string(t[:name]) for t in p.data if haskey(t, :name)]
+    @test "1: 3ν₁ − 2ν₂ = 0, Δ = 0.01" in names
+    @test count(t -> get(t, :name, "") == "working point" && t[:showlegend], p.data) == 1
+    p = PlotlyBase.Plot(PLOT_WPD1)
+    @test any(t -> get(t, :fill, "") == "tozeroy", p.data)
+    @test "1: 5ν₁ = 1, Δ = 0.075" in [string(t[:name]) for t in p.data if haskey(t, :name)]
     # layout keywords pass through
     @test PlotlyBase.Plot(PLOT_AA; title="orbit").layout[:title] == "orbit"
 end
