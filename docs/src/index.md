@@ -22,12 +22,14 @@ tracking or a normal-form code:
 - **nonlinear normal forms** and detuning coefficients,
 - **resonance** tables and the driving terms that distort the tori,
 - **frequencies from invariants** by Hamiltonian flows (Danilov's formula and
-  its extension to several degrees of freedom).
+  its extension to several degrees of freedom),
+- **single invariant tori**, solved to rounding as Fourier series, including
+  the lower-dimensional tori of a resonance and their transverse stability.
 
 The map is a truncated Taylor map, expanded from any Julia function or computed
 from a [TrackPad.jl](https://github.com/MSU-Beam-Dynamics/TrackPad.jl) lattice.
-Tracking, NAFF and a data-driven (EDMD) Koopman matrix are included as
-references, and every result can be drawn with Makie or Plotly.
+Tracking, NAFF, a data-driven (EDMD) Koopman matrix and least-squares fitted
+invariants are included as references, and every result can be drawn with Makie or Plotly.
 
 ## Installation
 

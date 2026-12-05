@@ -177,7 +177,8 @@ only when one of them is loaded.
 | **Resonances** | `resonance_table` (nearest resonances of a working point), `driving_terms` (largest terms of an eigenfunction with their resonance and denominator), `resonances = …` to keep near-resonant terms |
 | **Frequencies from invariants** | `invariant_flow_tunes`: tunes from one or several invariants by Hamiltonian flows (Danilov's formula and its multi-dimensional extension); `hamiltonian_flow` |
 | **Convergence map** | `convergence_metric`: the invariant torus through a point, iterated in the eigenfunction angles, with its convergence metric $C$ and rotation numbers (Wan and Hao) |
-| **Reference tools** | `orbit`, `survives`, `dynamic_aperture`, `naff`, `tune_naff`, `invariant_fluctuation`, `edmd_matrix` (data-driven Koopman matrix on the same basis, block upper triangular like the Taylor-map matrix) |
+| **Invariant tori** | `InvariantTorus`: a torus as a Fourier series in its angles, fitted to a function, an orbit or points; `invariant_torus`: the torus solved by Gauss–Newton collocation, through a point or, for the lower-dimensional tori of a resonance, under given conditions; `torus_error`, `torus_deviation` (against tracking), `transverse_growth` (the growth rate of each transverse degree of freedom: elliptic or hyperbolic) |
+| **Reference tools** | `orbit`, `survives`, `dynamic_aperture`, `naff`, `tune_naff`, `invariant_fluctuation`, `edmd_matrix` (data-driven Koopman matrix on the same basis, block upper triangular like the Taylor-map matrix), `fit_invariant` (least-squares invariant over a sample, alone or as high-degree corrections to a square-matrix invariant) |
 | **Models** | `henon_map`, `henon_map_4d`, `sextupole_octupole_map`, `cubic_map`, `mcmillan_map`, `mcmillan_map_4d` and their invariants |
 | **Plotting** | `amplitude_scan`, `phase_portrait`, `tune_diagram`, `working_point_diagram`, `action_angle`: plot-ready results that `plot` draws with Makie or PlotlyBase/PlotlyJS |
 
@@ -227,7 +228,9 @@ normal coordinates:
 | Harmonics and resonance lines | the subspace of $\lambda^n$ for any integer vector $n$ | `koopman_subspace` |
 | Invariant flows | frequencies from given invariants, no expansion | `invariant_flow_tunes` |
 | Convergence map (Wan and Hao) | the torus of the map itself, iterated in the angles of the eigenfunctions $\mathbf w$; $K$ enters only through $\mathbf w$ | `convergence_metric` |
+| Invariant tori by collocation | the torus of the map itself, $M^q(z(\theta)) = z(\theta + 2\pi\nu)$, as a Fourier series solved by Gauss–Newton; $K$ enters only through the first guess | `invariant_torus` |
 | EDMD | $K$ fitted to tracking data on the same basis, with the blocks below the diagonal fixed at zero | `edmd_matrix` |
+| Fitted invariants | the eigenvalue 1, fitted by least squares over a sample of points instead of expanded at the fixed point | `fit_invariant` |
 
 Relations the test suite checks numerically, for a map truncated at order $n$:
 
@@ -272,7 +275,12 @@ that returns `PolyFunction`s, which every diagnostic (`orbit`,
 - Hénon map (2-D and 4-D): Koopman and normal-form tunes against NAFF, to
   $10^{-9}$ at small amplitude.
 - McMillan map, 2-D and 4-D: invariant-flow tunes against tracking and against
-  Eq. (27) of arXiv:2512.16060, reproduced to $10^{-10}$.
+  Eq. (27) of arXiv:2512.16060, reproduced to $10^{-10}$. Its polynomial
+  invariant is recovered exactly by `fit_invariant`, and the torus from
+  `invariant_torus` has Danilov's tune to $10^{-12}$; with hyperbolic linear
+  maps added in other planes, `transverse_growth` gives their exponents
+  ($\log\frac{3 + \sqrt 5}{2}$, and $\log(2 + \sqrt 3)$ in a third plane) to
+  $10^{-8}$, and 0 for a rotation.
 - FODO ring with sextupoles through TrackPad: linear tunes, chromatic tune
   change, amplitude-dependent tunes against tracked NAFF ($10^{-8}$) and detuning
   coefficients against TrackPad's own (2 %).

@@ -19,7 +19,8 @@ Each file in `src/` depends only on the files above it:
 | `frequency.jl` | [`orbit`](@ref), [`naff`](@ref), [`tune_naff`](@ref), [`invariant_fluctuation`](@ref), [`survives`](@ref), [`dynamic_aperture`](@ref) |
 | `flow.jl` | Hamiltonian flows of invariants and [`invariant_flow_tunes`](@ref) |
 | `convergence.jl` | [`convergence_metric`](@ref): the torus iteration in the eigenfunction angles |
-| `edmd.jl` | [`edmd_matrix`](@ref) |
+| `torus.jl` | [`InvariantTorus`](@ref) and its constructors; [`invariant_torus`](@ref), the Gauss–Newton collocation solver; [`torus_error`](@ref), [`torus_deviation`](@ref), [`transverse_growth`](@ref) |
+| `edmd.jl` | [`edmd_matrix`](@ref); [`fit_invariant`](@ref), the least-squares invariant |
 | `models.jl` | model maps and their invariants |
 | `plotdata.jl` | the plot-ready results and the colours, labels and distance shading both plotting extensions share |
 

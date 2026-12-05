@@ -103,6 +103,7 @@ invariant_fluctuation
 survives
 dynamic_aperture
 edmd_matrix
+fit_invariant
 ```
 
 ## Invariant flows
@@ -117,6 +118,16 @@ symplectic_gradient
 
 ```@docs
 convergence_metric
+```
+
+## Invariant tori
+
+```@docs
+InvariantTorus
+invariant_torus
+torus_error
+torus_deviation
+transverse_growth
 ```
 
 ## Models

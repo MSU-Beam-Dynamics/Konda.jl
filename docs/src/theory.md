@@ -288,13 +288,81 @@ accurate: the torus and its rotation numbers are those of ``M``. A map of
 motion that costs a few tens of turns per grid point rather than long-term
 tracking.
 
-## Data-driven Koopman matrices
+## [Invariant tori by collocation](@id theory-tori)
+
+The convergence map builds a torus in the eigenfunction angles. A torus can
+also be written directly in phase space, as a real Fourier series in ``d``
+angles,
+
+```math
+z(\boldsymbol\theta) = \sum_{\mathbf m \in \mathcal H} \mathbf a_{\mathbf m}\cos(\mathbf m\cdot\boldsymbol\theta) + \mathbf b_{\mathbf m}\sin(\mathbf m\cdot\boldsymbol\theta),
+```
+
+with one of each pair ``\pm\mathbf m`` in the set of harmonics
+``\mathcal H``. It is invariant under ``M^q``, with rotation vector
+``\boldsymbol\nu``, if
+
+```math
+M^q\big(z(\boldsymbol\theta)\big) - z(\boldsymbol\theta + 2\pi\boldsymbol\nu) = 0
+\quad\text{for all } \boldsymbol\theta .
+```
+
+[`invariant_torus`](@ref) imposes this at collocation angles
+``\boldsymbol\theta_g`` and solves for the coefficients and ``\boldsymbol\nu``
+by Gauss–Newton. A coefficient enters ``M^q(z(\boldsymbol\theta_g))`` through
+the tangent map ``DM^q`` at ``z(\boldsymbol\theta_g)`` and
+``z(\boldsymbol\theta_g + 2\pi\boldsymbol\nu)`` linearly; ``\boldsymbol\nu``
+enters through ``\partial z/\partial\boldsymbol\theta``. The equations are
+unchanged by a shift ``\boldsymbol\theta \to \boldsymbol\theta + \boldsymbol\alpha``,
+and a family of tori has ``d`` more free parameters, so ``2d`` conditions at
+``\boldsymbol\theta = 0`` complete them: ``z(0) = z_0`` for a torus with as
+many angles as degrees of freedom, conditions on single coordinates for a
+lower-dimensional one, or a fixed ``\boldsymbol\nu`` in place of ``d`` of
+them. With twice as many collocation equations as unknowns the system is
+solved by least squares, which also excludes solutions that hold only at the
+collocation angles.
+
+Nothing is expanded about the fixed point: the error is the truncation of the
+series, measured between the collocation angles ([`torus_error`](@ref)), and
+the eigenfunctions or a tracked orbit only supply the first guess. Near a
+resonance ``\mathbf k\cdot\boldsymbol\nu \approx n`` the harmonics near
+``\mathbf k`` grow like ``1/|e^{2\pi i\mathbf k\cdot\boldsymbol\nu} - 1|`` and
+the series needs more terms. On the resonance the ``d``-dimensional tori are
+replaced by lower-dimensional ones, tori of ``M^q`` with fewer angles.
+
+For a torus with ``d`` angles in ``2n`` dimensions, the tangents
+``\partial z/\partial\theta_i`` and the directions ``\partial z/\partial\nu_i``
+along the family span an invariant subspace of dimension ``2d`` at each point,
+and its symplectic complement, of dimension ``2(n - d)``, is invariant too.
+The complement holds the ``n - d`` transverse degrees of freedom. The map is
+symplectic on it, so its Lyapunov exponents come in pairs ``\pm\sigma_k``,
+``k = 1, \dots, n - d``: ``\sigma_k = 0`` for an elliptic pair (multipliers
+``e^{\pm 2\pi i \nu_\perp}``), ``\sigma_k = \log|\lambda|`` for a hyperbolic one
+(multipliers ``\lambda, 1/\lambda``), and with two or more transverse degrees of
+freedom also complex quadruplets ``\lambda, \bar\lambda, 1/\lambda, 1/\bar\lambda``
+(two equal rates). [`transverse_growth`](@ref) follows the tangent maps restricted
+to the complement along the torus, on a frame re-orthonormalised by QR at every
+step as for Lyapunov exponents, and returns the ``n - d`` growth factors
+``e^{\sigma_k t}`` and finite-time rates: bounded on an elliptic pair, exponential
+on a hyperbolic one.
+
+## Data-driven Koopman matrices and invariants
 
 [`edmd_matrix`](@ref) fits ``K`` by least squares to pairs of points
 ``(x, M(x))``, for example from tracking, on the same monomial basis
 (extended dynamic mode decomposition). It enforces the block triangular
 structure that ``M(0) = 0`` requires. The Taylor matrix is exact near the
 fixed point; the fitted matrix is an average over the region the data cover.
+
+[`fit_invariant`](@ref) treats the eigenvalue 1 the same way. Among the
+polynomials ``g`` on the monomial basis with unit variance over a sample of
+points, it finds the one that minimises ``\sum_x [g(M(x)) - g(x)]^2``: after
+the monomials are whitened over the sample, the singular vector of the
+smallest singular value of their change along the map. Alternatively it keeps
+the terms of a square-matrix invariant up to some degree and fits the rest,
+an ordinary least-squares problem. The square-matrix invariant is exact to its
+order at the fixed point; the fitted one is accurate uniformly over the
+sample, toward the dynamic aperture where the expansion fails.
 
 ## Accuracy and convergence
 

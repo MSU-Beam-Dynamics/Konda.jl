@@ -384,6 +384,145 @@ end
     @test_throws DimensionMismatch convergence_metric(f, W, z; n=(17, 17, 17))
 end
 
+@testset "fitted invariants" begin
+    # the McMillan map has a polynomial invariant of degree 4, which both fits recover
+    a, b = 1.6, 1.0
+    M = mcmillan_map(a, b)
+    K = mcmillan_invariant(a, b)
+    pts = [[x, p] for x in -0.8:0.1:0.8 for p in -0.8:0.1:0.8]
+    checks = [[0.3, 0.1], [0.0, 0.5], [-0.4, 0.2], [0.6, -0.3]]
+    g = fit_invariant(M, MonomialBasis(2, 4), pts)
+    r = [g(z) / K(z) for z in checks]                     # g is a multiple of K
+    @test maximum(abs, r .- r[1]) < 1e-10
+    v = g.(pts)
+    @test sum(abs2, v .- sum(v) / length(v)) / length(v) ≈ 1           # unit variance over the sample
+    @test maximum(abs(g(M(z)) - g(z)) for z in pts) < 1e-10
+    # the symmetry mask and several turns give the same function, without odd terms
+    gm = fit_invariant(M, MonomialBasis(2, 4), pts; mask=e -> iseven(sum(e)), turns=(1, 3))
+    @test gm.c ≈ g.c atol = 1e-10
+    @test all(iszero, gm.c[isodd.(gm.basis.degree)])
+    # corrections to the quadratic part give the invariant itself
+    q = PolyFunction(MonomialBasis(2, 2), [0, 0, 0, 1, -a, 1])
+    h = fit_invariant(M, q, pts; degree=6)
+    @test maximum(abs(h(z) - K(z)) for z in checks) < 1e-10
+    # several starts share one factorisation; a weight does not change an exact solution
+    h2 = fit_invariant(M, (q, 2q), pts; degree=4, weight=x -> 1 / (sum(abs2, x) + 0.04))
+    @test h2 isa Tuple
+    @test h2[1].c[monomial_index(h2[1].basis, [2, 2])] ≈ b
+    @test h2[2].c ≈ 2 .* h2[1].c
+    @test fit_invariant(M, [q], pts; degree=4) isa Vector
+    # the Hénon map: corrections of degree 3 to 10 to the square-matrix invariant of order 3. Beyond
+    # the island chain of 5ν = 1, where the square-matrix expansions fail, the fit follows a tracked
+    # orbit more than ten times better than those of orders 3 and 9
+    f = henon_map(0.205)
+    I0 = approximate_invariant(koopman_analysis(TaylorMap(f, 2, 3)), 1)
+    I9 = approximate_invariant(koopman_analysis(TaylorMap(f, 2, 9)), 1)
+    sample = [[x, p] for x in -0.6:0.04:0.6 for p in -0.6:0.04:0.6 if survives(f, [x, p], 100; bound=1.0)]
+    I1 = fit_invariant(f, I0, sample; degree=10)
+    o = orbit(f, [0.45, 0.0], 2000)
+    @test invariant_fluctuation(I1, o) < 0.1 * min(invariant_fluctuation(I0, o), invariant_fluctuation(I9, o))
+    @test_throws ArgumentError fit_invariant(M, q, pts; degree=2)
+    @test_throws DimensionMismatch fit_invariant(M, MonomialBasis(4, 2), pts)
+end
+
+@testset "invariant tori" begin
+    # construction: a trigonometric polynomial is reproduced exactly
+    fθ = θ -> [cos(θ[1]) + 0.2sin(2θ[1] - θ[2]), 0.5 - sin(θ[2])]
+    t = InvariantTorus(fθ, [0.1, 0.2], 2)
+    @test size(t.harmonics) == (2, 13)
+    @test t([0.3, 1.1]) ≈ fθ([0.3, 1.1])
+    @test InvariantTorus(t, 3)([2.0, -0.7]) ≈ fθ([2.0, -0.7])          # more harmonics: the same function
+    @test InvariantTorus(t, [(1, 0), (0, -1)])([0.3, 1.1]) ≈ [cos(0.3), -sin(1.1)]     # a projection
+    @test InvariantTorus(fθ, [0.1, 0.2], 2; mask=(c, m) -> c == 2).coefficients[1, :] == zeros(26)
+    @test_throws ArgumentError InvariantTorus([1 -1], zeros(2, 4), [0.1], 1, trues(2, 4))
+    # a fit of an orbit of a rotation
+    ν0 = 0.1234
+    R = z -> [cospi(2ν0) * z[1] + sinpi(2ν0) * z[2], -sinpi(2ν0) * z[1] + cospi(2ν0) * z[2]]
+    @test InvariantTorus(orbit(R, [0.3, 0.0], 50), [ν0], 3)(0.7) ≈ [0.3cos(0.7), -0.3sin(0.7)] atol = 1e-12
+
+    # the McMillan map: the torus through a point, from a first guess built with the eigenfunctions,
+    # has the exact tune (Danilov's formula) and lies on the invariant curve
+    a, b = 1.6, 1.0
+    M = mcmillan_map(a, b)
+    K = mcmillan_invariant(a, b)
+    z0 = [0.3, 0.1]
+    exact = invariant_flow_tunes(M, K, z0; rtol=1e-14).tunes[1]
+    W = eigenfunction_map(koopman_analysis(TaylorMap(M, 2, 9)))
+    guess = InvariantTorus(θ -> from_eigenfunctions(W, W(z0) .* cis(θ); guess=z0).point, W.tunes, 24)
+    @test norm(guess(0.0) - z0) > 1e-10                    # the default anchor, guess(0), is close to z0
+    s = invariant_torus(M, guess; anchor=z0)
+    @test s.converged
+    @test s.residual < 1e-14
+    @test s.torus.tunes[1] ≈ exact atol = 1e-12
+    @test s.torus(0.0) ≈ z0
+    @test maximum(abs(K(s.torus(θ)) - K(z0)) for θ in 0:0.1:2π) < 1e-14
+    @test torus_error(M, s.torus) < 1e-14
+    @test maximum(torus_deviation(M, s.torus, 0:100:1000)) < 1e-12
+    @test torus_deviation(M, s.torus, [3, 0, 2])[2] == 0
+    # a torus of M²: the same curve, twice the tune
+    s2 = invariant_torus(M, InvariantTorus(θ -> s.torus(θ), [2exact], 24; q=2); anchor=z0)
+    @test s2.torus.tunes[1] ≈ 2exact atol = 1e-12
+    # from a poor guess (a circle, at the linear tune) the iteration stalls: residual and error say so
+    circle = InvariantTorus(θ -> [0.5cos(θ), -0.5sin(θ)], [acos(a / 2) / 2π], 24)
+    bad = invariant_torus(M, circle)
+    @test bad.residual > 1e-3
+    @test torus_error(M, bad.torus) > 1e-3
+
+    # the 4-D Hénon map: a first guess from the eigenfunctions; tunes against NAFF
+    f = henon_map_4d(0.282, 0.6135)
+    W4 = eigenfunction_map(koopman_analysis(TaylorMap(f, 4, 5)))
+    z = [0.1, 0.0, 0.1, 0.0]
+    w = W4(z)
+    s4 = invariant_torus(f, InvariantTorus(θ -> from_eigenfunctions(W4, w .* cis.(θ); guess=z).point, W4.tunes, 8); anchor=z)
+    @test s4.converged
+    o = orbit(f, z, 16384)
+    @test s4.torus.tunes ≈ [tune_naff(o, 1), tune_naff(o, 2)] atol = 1e-9
+    @test torus_error(f, s4.torus) < 1e-7
+    @test maximum(torus_deviation(f, s4.torus, 0:100:1000)) < 2e-6     # the tune error, over 1000 turns
+
+    # a 1-D torus in four dimensions: McMillan in (x, pₓ), a linear map in (y, p_y), hyperbolic
+    # (exponent log((3 + √5)/2) per turn) or elliptic (a rotation)
+    Mh = z -> [M(z[1:2]); 2z[3] + z[4]; z[3] + z[4]]
+    Me = z -> [M(z[1:2]); cos(1.0) * z[3] + sin(1.0) * z[4]; -sin(1.0) * z[3] + cos(1.0) * z[4]]
+    line = InvariantTorus(θ -> [s.torus(θ); 0; 0], s.torus.tunes, 24)       # the McMillan curve, in 4-D
+    @test_throws ArgumentError invariant_torus(Mh, line)                         # needs an anchor
+    @test_throws ArgumentError invariant_torus(Mh, line; anchor=[2 => 0.1])      # and two conditions
+    th = invariant_torus(Mh, line; anchor=[1 => 0.3, 2 => 0.1])
+    @test th.converged
+    @test th.torus.tunes[1] ≈ exact atol = 1e-12
+    @test maximum(abs, th.torus.coefficients[3:4, :]) < 1e-15
+    P = transverse_growth(Mh, th.torus, [10, 20])
+    @test size(P.growth) == size(P.rates) == (2, 1)                       # one transverse degree of freedom
+    @test log(P.growth[2, 1] / P.growth[1, 1]) / 10 ≈ log((3 + sqrt(5)) / 2) atol = 1e-8
+    @test P.rates ≈ log.(P.growth) ./ [10, 20]
+    @test_throws ArgumentError transverse_growth(Mh, th.torus, [0])
+    te = invariant_torus(Me, line; anchor=[1 => 0.3, 2 => 0.1])
+    @test maximum(abs, transverse_growth(Me, te.torus, [10, 100, 1000]).growth .- 1) < 1e-10
+    # a 1-D torus in six dimensions has two transverse degrees of freedom, each with its own rate:
+    # hyperbolic in both planes, log(2 + √3) and log((3 + √5)/2), or hyperbolic in one and elliptic in the other
+    hyp(w) = [3w[1] + w[2], 2w[1] + w[2]]
+    rot(w) = [cos(1.0) * w[1] + sin(1.0) * w[2], -sin(1.0) * w[1] + cos(1.0) * w[2]]
+    line6 = InvariantTorus(θ -> [s.torus(θ); 0; 0; 0; 0], s.torus.tunes, 24)
+    for (M6, σ) in ((z -> [Mh(z[1:4]); hyp(z[5:6])], [log(2 + sqrt(3)), log((3 + sqrt(5)) / 2)]),
+                    (z -> [Mh(z[1:4]); rot(z[5:6])], [log((3 + sqrt(5)) / 2), 0.0]))
+        t6 = invariant_torus(M6, line6; anchor=[1 => 0.3, 2 => 0.1])
+        @test t6.converged
+        g6 = transverse_growth(M6, t6.torus, [40, 80])
+        @test size(g6.growth) == (2, 2)
+        @test log.(g6.growth[2, :] ./ g6.growth[1, :]) ./ 40 ≈ σ atol = 1e-8
+        σ[2] == 0 && @test g6.growth[:, 2] ≈ [1, 1] atol = 1e-10
+    end
+    # fixed tunes: the member of the family with that tune
+    νf = th.torus.tunes[1] + 1e-3
+    tf = invariant_torus(Mh, InvariantTorus(th.torus.harmonics, th.torus.coefficients, [νf], 1, th.torus.active);
+                         anchor=[2 => 0.1], fix_tunes=true)
+    @test tf.converged
+    @test tf.torus.tunes == [νf]
+    @test tf.torus(0.0)[2] ≈ 0.1
+    @test invariant_flow_tunes(M, K, tf.torus(0.0)[1:2]; rtol=1e-14).tunes[1] ≈ νf atol = 1e-12
+    @test_throws ArgumentError transverse_growth(M, s.torus, [10])        # a full torus has no transverse directions
+end
+
 @testset "Koopman subspaces: Jordan form and eigenvalue-1 invariants" begin
     f = henon_map(0.215)
     ka = koopman_analysis(TaylorMap(f, 2, 9))

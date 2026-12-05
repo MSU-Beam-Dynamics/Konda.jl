@@ -41,6 +41,7 @@ makedocs(;
             "Subspaces, Jordan chains and invariants" => "guide/subspaces.md",
             "Normal forms and resonances" => "guide/normalform.md",
             "Invariant flows" => "guide/flows.md",
+            "Invariant tori" => "guide/tori.md",
             "Tracking, NAFF and EDMD" => "guide/tracking.md",
             "Lattices with TrackPad" => "guide/lattices.md",
             "Plotting" => "guide/plotting.md",

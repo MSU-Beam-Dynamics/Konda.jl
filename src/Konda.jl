@@ -15,8 +15,10 @@ monomial basis. From it the package derives
 - resonance tables and driving terms,
 - frequencies from known or approximate invariants (invariant-flow method),
 - the convergence map: invariant tori iterated in the eigenfunction angles,
+- single invariant tori as Fourier series, solved by Gauss–Newton collocation,
+  with their invariance error, deviation from tracking and transverse stability,
 - reference tools: tracking, survival and dynamic aperture, NAFF, and a
-  data-driven (EDMD) Koopman matrix,
+  data-driven (EDMD) Koopman matrix and least-squares fitted invariants,
 - plot-ready results (amplitude scans, phase portraits, tune diagrams,
   action-angle plots) that `plot` draws with Makie or PlotlyBase/PlotlyJS.
 
@@ -42,8 +44,9 @@ export NormalForm, normal_form, normal_coordinates, detuning
 export resonance_table, driving_terms
 export orbit, naff, tune_naff, invariant_fluctuation, survives, dynamic_aperture
 export convergence_metric
+export InvariantTorus, invariant_torus, torus_error, torus_deviation, transverse_growth
 export hamiltonian_flow, symplectic_gradient, invariant_flow_tunes
-export edmd_matrix
+export edmd_matrix, fit_invariant
 export henon_map, henon_map_4d, mcmillan_map, mcmillan_invariant,
        mcmillan_map_4d, mcmillan_invariants_4d, cubic_map, sextupole_octupole_map
 export AmplitudeScan, amplitude_scan, PhasePortrait, phase_portrait,
@@ -60,6 +63,7 @@ include("resonance.jl")
 include("frequency.jl")
 include("flow.jl")
 include("convergence.jl")
+include("torus.jl")
 include("edmd.jl")
 include("models.jl")
 include("plotdata.jl")      # plot-ready results; rendered by the Makie and PlotlyBase extensions

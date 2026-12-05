@@ -2,7 +2,8 @@
 
 Konda includes the reference tools needed to check an analysis against the
 map itself: tracking, survival and dynamic aperture, frequency analysis, an
-invariance measure, and a Koopman matrix fitted to tracking data.
+invariance measure, a Koopman matrix fitted to tracking data, and invariants
+fitted to the map by least squares.
 
 ## Tracking
 
@@ -113,3 +114,47 @@ measured from the fixed point. `triangular = false` fits every entry:
 below = [b.degree[i] > b.degree[j] for i in 1:b.N, j in 1:b.N]
 maximum(abs, Ke[below]), maximum(abs, edmd_matrix(b, X, Y; triangular = false)[below])
 ```
+
+## Fitted invariants: `fit_invariant`
+
+[`fit_invariant`](@ref) fits a polynomial invariant by least squares on a sample
+of points: among polynomials of unit variance over the sample, the one whose
+change along the map, ``\sum_x [g(M(x)) - g(x)]^2``, is smallest. Like EDMD it
+needs one application of the map per point and no expansion. Unlike the
+square-matrix invariants it has no small parameter, so it is good uniformly
+over the sample rather than exact at the fixed point. The sample should avoid
+the region where particles are lost; here a 5-turn survival test thins a grid
+of the box ``\pm 0.6``:
+
+```@example track
+sample = [[x, p] for x in -0.6:0.025:0.6 for p in -0.6:0.025:0.6 if survives(f, [x, p], 5; bound = 0.7)]
+g = fit_invariant(f, MonomialBasis(2, 12), sample)
+ka = koopman_analysis(TaylorMap(f, 2, 9))
+for a in (0.1, 0.3, 0.45)
+    o = orbit(f, [a, 0.0], 3000)
+    println("x0 = ", a, ":  fitted ", round(invariant_fluctuation(g, o); sigdigits = 2),
+            ",  Koopman |w|²/2 of order 9 ", round(invariant_fluctuation(invariant(ka, 1), o); sigdigits = 2))
+end
+```
+
+Near the fixed point the Koopman action is far better. From ``x_0 = 0.3``
+out to the dynamic aperture (0.48 along ``x``) the fit follows the orbits to
+1 to ``3\times10^{-5}``, where the Koopman action is off by ``2\times10^{-4}`` to
+``10^{-2}``.
+
+The second form, `fit_invariant(f, start, points; degree, keep)`, keeps the
+terms of degree up to `keep` of a polynomial `start` and fits the terms of
+degree `keep + 1` to `degree`. With `keep = 2` and an eigenvalue-1 invariant
+from [`approximate_invariant`](@ref), the leading term is the linear action;
+with a larger `keep` the fit corrects only the high-degree terms of the
+square-matrix invariant, which are those that fail at large amplitude.
+
+```@example track
+I3 = approximate_invariant(koopman_analysis(TaylorMap(f, 2, 3)), 1)
+h = fit_invariant(f, I3, sample; degree = 12)
+invariant_fluctuation(I3, orbit(f, [0.3, 0.0], 3000)), invariant_fluctuation(h, orbit(f, [0.3, 0.0], 3000))
+```
+
+Both forms take `turns` (the change over several turns, for a slow phase),
+`weight(x)` (for example the relative rather than the absolute change) and
+`mask(e)` (only the monomials a symmetry allows).
