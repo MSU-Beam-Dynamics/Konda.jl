@@ -75,7 +75,7 @@ does not.
 ## Working with maps
 
 | Function | Result |
-|---|---|
+|:---|:---|
 | `nvars(m)`, `order(m)` | number of variables, truncation order |
 | `linear_part(m)`, `constant_part(m)` | the Jacobian and the image of the expansion point |
 | `compose(f, g)` | the truncated composition ``f \circ g``, for two maps or an observable and a map |

@@ -5,7 +5,7 @@ plotting package; their fields are plain arrays, so the results can also be
 plotted with any other engine.
 
 | Function | Result | Figure |
-|---|---|---|
+|:---|:---|:---|
 | [`amplitude_scan`](@ref) | [`AmplitudeScan`](@ref) | tunes from the Koopman analysis, the normal form and tracking, and the invariant fluctuation, against the starting amplitude |
 | [`phase_portrait`](@ref) | [`PhasePortrait`](@ref) | tracked orbits on the contours of an invariant, optionally over the angle of the eigenfunction |
 | [`tune_diagram`](@ref) | [`TuneDiagram`](@ref) | resonance lines, the working point and tune footprints |

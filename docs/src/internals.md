@@ -8,7 +8,7 @@ build a new method on the same objects.
 Each file in `src/` depends only on the files above it:
 
 | File | Contents |
-|---|---|
+|:---|:---|
 | `basis.jl` | [`MonomialBasis`](@ref): exponent table, degree blocks, the monomial tree; conversion to and from PolySeries `CTPS`; `_traverse`, the engine behind composition |
 | `taylormap.jl` | [`PolyFunction`](@ref) and [`TaylorMap`](@ref); `compose`, `inverse`, `restrict`, `change_coordinates` |
 | `linear.jl` | [`LinearNormalization`](@ref): eigenvectors of the symplectic one-turn matrix, mode numbers of monomials, resonance tests |
@@ -27,7 +27,7 @@ Each file in `src/` depends only on the files above it:
 The extensions in `ext/` load when their trigger package is loaded:
 
 | Extension | Trigger | Adds |
-|---|---|---|
+|:---|:---|:---|
 | `KondaTrackPadExt` | TrackPad | `TaylorMap(lattice, beam)`, [`closed_orbit`](@ref), [`transverse_map`](@ref) |
 | `KondaMakieExt` | Makie | `plot`, `plot(fig[i, j], x)`, `plot!(ax, x; panel)` for the five results |
 | `KondaPlotlyBaseExt` | PlotlyBase | `Plot(x; layout...)` for the five results |

@@ -15,7 +15,7 @@ ka = koopman_analysis(TaylorMap(F, 4, 7))
 ## Options
 
 | Keyword | Default | Meaning |
-|---|---|---|
+|:---|:---|:---|
 | `order` | `order(m)` | analyse at a lower truncation order than the map's |
 | `resonances` | `[]` | integer vectors ``\mathbf r`` (one entry per degree of freedom) with ``\mathbf r\cdot\boldsymbol\nu`` near an integer, whose terms are kept instead of divided by small denominators; see [Normal forms and resonances](@ref) |
 | `tol` | `1e-9` | two Koopman eigenvalues closer than this count as equal |
@@ -26,7 +26,7 @@ ka = koopman_analysis(TaylorMap(F, 4, 7))
 For degree of freedom `j` and a phase-space point `x`:
 
 | Function | Value |
-|---|---|
+|:---|:---|
 | `eigenfunction(ka, j)` | the polynomial ``w_j \approx \sqrt{2J_j}\,e^{i\theta_j}`` (a complex `PolyFunction`) |
 | `action(ka, j, x)`, `actions(ka, x)` | ``\lvert w_j(x)\rvert^2/2`` |
 | `tune(ka, j, x)`, `tunes(ka, x)` | ``\nu_j + \operatorname{Re}\varphi_j(x)/2\pi`` |

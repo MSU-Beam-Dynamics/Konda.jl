@@ -147,7 +147,21 @@ eigenproblem; the next sections relate it to the other methods.
 
 All of the perturbative methods in Konda are statements about the same matrix
 ``K`` in normal coordinates. They differ in which invariant subspace they
-take and in how they read it.
+take and in how they read it. The other methods use ``K`` only for a first
+guess, or not at all, and serve as independent checks:
+
+| Method | In Koopman terms | Function |
+|:---|:---|:---|
+| Square-matrix method (Yu) | Jordan form of ``K`` on the subspace of ``e^{i\mu_j}``: ``UK = e^{i\mu + \tau} U``, chain ``w_0, w_1, \dots`` | [`jordan_form`](@ref) |
+| Koopman eigenfunction | the same subspace, ``WK = BW``, phase advance from ``\log(B/\lambda_j)`` without a Jordan basis | [`koopman_analysis`](@ref) |
+| Polynomial approximate invariants | the subspace of the eigenvalue 1 | [`approximate_invariants`](@ref) |
+| Normal form | order-by-order conjugation ``G \circ A = A \circ N``; ``A^{-1}`` holds the same eigenfunctions | [`normal_form`](@ref) |
+| Harmonics and resonance lines | the subspace of ``\lambda^{\mathbf{n}}`` for any integer vector ``\mathbf{n}`` | [`koopman_subspace`](@ref) |
+| Invariant flows | frequencies from given invariants, no expansion | [`invariant_flow_tunes`](@ref) |
+| Convergence map (Wan and Hao) | the torus of the map itself, iterated in the angles of the eigenfunctions ``\mathbf{w}``; ``K`` enters only through ``\mathbf{w}`` | [`convergence_metric`](@ref) |
+| Invariant tori by collocation | the torus of the map itself, ``M^q(z(\theta)) = z(\theta + 2\pi\nu)``, as a Fourier series solved by Gauss–Newton; ``K`` enters only through the first guess | [`invariant_torus`](@ref) |
+| EDMD | ``K`` fitted to tracking data on the same basis, with the blocks below the diagonal fixed at zero | [`edmd_matrix`](@ref) |
+| Fitted invariants | the eigenvalue 1, fitted by least squares over a sample of points instead of expanded at the fixed point | [`fit_invariant`](@ref) |
 
 ### Jordan chains: the square-matrix method
 
@@ -177,8 +191,10 @@ Both label the same tori, but from the same map the eigenvalue-1 invariant is
 **one order less accurate**: both are exact up to terms of degree ``n + 1``,
 but it starts at degree 2 while ``w_j`` starts at degree 1, so at amplitude
 ``a`` the relative one-turn error grows as ``a^{n-1}`` for the first and
-``a^n`` for the second. The eigenvalue-1 invariant of order ``n + 1``
-fluctuates as little as ``|w_j|^2`` of order ``n``.
+``a^n`` for the second (the test suite measures slopes 4.0 and 5.0 at order 5
+on two lattices). The eigenvalue-1 invariant of order ``n + 1`` fluctuates as
+little as ``|w_j|^2`` of order ``n``. At small amplitude the gap is large, a
+factor 150 on a FODO cell at 1 mm; near the dynamic aperture it closes.
 
 ### Harmonics and resonance lines
 

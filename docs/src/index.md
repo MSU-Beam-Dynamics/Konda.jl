@@ -88,7 +88,7 @@ invariant_fluctuation(eigenfunction(ka, 1), orb)
 ## Where to go next
 
 | If you want to | Read |
-|---|---|
+|:---|:---|
 | see every tool on one example, with figures | [Tutorial: the Hénon map](@ref) |
 | understand what is computed and why it works | [The method](@ref) |
 | do a specific task | the pages under *Guide* |

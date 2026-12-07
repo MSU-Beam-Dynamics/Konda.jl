@@ -21,10 +21,10 @@ monomial basis. From it the package derives
   differences modulo 1, finite-time Lyapunov exponents, and a data-driven
   (EDMD) Koopman matrix and least-squares fitted invariants,
 - plot-ready results (amplitude scans, phase portraits, tune diagrams,
-  action-angle plots, frequency maps) that `plot` draws with Makie or
-  PlotlyBase/PlotlyJS.
+  working-point diagrams, action-angle plots, frequency maps) that `plot` draws
+  with Makie or PlotlyBase/PlotlyJS.
 
-See the README for a tour.
+Documentation: https://msu-beam-dynamics.github.io/Konda.jl/dev/
 """
 module Konda
 

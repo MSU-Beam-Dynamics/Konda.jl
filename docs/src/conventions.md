@@ -41,7 +41,12 @@ including:
   ``10^{-9}`` at small amplitude;
 - McMillan map, 2-D and 4-D: invariant-flow tunes against tracking and against
   Eq. (27) of [arXiv:2512.16060](https://arxiv.org/abs/2512.16060), reproduced
-  to ``10^{-10}``;
+  to ``10^{-10}``. Its polynomial invariant is recovered exactly by
+  [`fit_invariant`](@ref), and the torus from [`invariant_torus`](@ref) has
+  Danilov's tune to ``10^{-12}``; with hyperbolic linear maps added in other
+  planes, [`transverse_growth`](@ref) gives their exponents
+  (``\log\frac{3 + \sqrt 5}{2}``, and ``\log(2 + \sqrt 3)`` in a third plane) to
+  ``10^{-8}``, and 0 for a rotation;
 - the relations between the methods on [The method](@ref) page: the Jordan
   chain against the Koopman phase advance, the absence of a Jordan block at
   eigenvalue 1, and the order-by-order accuracy of the two invariants;
