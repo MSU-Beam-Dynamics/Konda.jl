@@ -48,7 +48,7 @@ The notation used throughout:
 | ``\nu`` | the linear tune, here ``0.215`` |
 | ``z = \hat x - i\hat p`` | the complex linear normal coordinate, from normalised ``\hat x, \hat p``; for the Hénon map ``z = x - ip`` |
 | ``J = \lvert z\rvert^2/2`` | the linear action |
-| ``\lambda = e^{2\pi i\nu}`` | the factor by which the linear map multiplies ``z`` |
+| ``\lambda = e^{i\mu}`` | the factor by which the linear map multiplies ``z``; ``\mu = 2\pi\nu`` is the linear phase advance |
 | ``w`` | the Koopman eigenfunction, ``z`` plus terms of higher degree |
 | ``\varphi`` | the phase advance of ``w`` per turn in excess of ``2\pi\nu``; the tune is ``\nu + \operatorname{Re}\varphi/2\pi`` |
 
@@ -424,30 +424,102 @@ plot(scan; figure = (size = (650, 560),))
 
 ## How invariant is the action?
 
+An invariant, ``I \circ M = I``, is a Koopman eigenfunction with the
+eigenvalue 1. The Koopman matrix leads to one by two routes, through two of
+its subspaces. Each subspace is selected by its eigenvalue, the diagonal entry
+of ``K`` that the monomials spanning it share:
+
+- **the eigenvalue ``\lambda = e^{i\mu}``**, spanned by the monomials
+  ``z|z|^{2k}``. It is the subspace of `ka.modes[1]` and gives ``w``, and
+  ``|w|^2/2`` is the action used so far;
+- **the eigenvalue 1**, spanned by the monomials ``|z|^{2k}``. Its functions are
+  invariants themselves.
+
+[`koopman_subspace`](@ref)`(ka, n)` returns the subspace of the eigenvalue
+``\lambda^n``, with one integer ``n`` per degree of freedom: `[1]` selects
+``e^{i\mu}`` and `[0]` selects 1. (With several degrees of freedom,
+`koopman_subspace(ka, j)` is short for ``n = 1`` in degree of freedom ``j``
+and 0 in the others.)
+
+```@example tutorial
+sμ = koopman_subspace(ka, [1])         # eigenvalue e^{iμ} = λ
+```
+
+```@example tutorial
+s1 = koopman_subspace(ka, [0])         # eigenvalue 1
+```
+
+```@example tutorial
+[exponents(b, i) for i in sμ.indices], [exponents(b, i) for i in s1.indices]
+```
+
+Up to degree 9 the subspace of 1 holds ``|z|^2, \dots, |z|^8``. The constant
+is left out, since it is trivially invariant. The selection is that of the
+diagonal of ``K``: a monomial ``z^a\bar z^b`` belongs to the subspace when its
+factor ``\lambda^{a-b}`` equals the eigenvalue, within `tol` (default
+``10^{-9}``). By hand:
+
+```@example tutorial
+λ = ka.K[2, 2]                          # the factor of z: e^{iμ}
+with_eigenvalue(e) = [i for i in 2:size(ka.K, 1) if abs(ka.K[i, i] - e) < 1e-9]
+with_eigenvalue(λ) == sμ.indices, with_eigenvalue(1) == s1.indices
+```
+
+On each subspace the map acts by its matrix `B`, ``\mathbf F \circ M = B\,\mathbf F``
+for the functions ``\mathbf F`` = `functions`. For ``e^{i\mu}`` it is the
+matrix ``B`` of the mode shown above, whose entries above the diagonal make the
+tune depend on the amplitude. For 1 it is the identity to rounding, with no
+such entries: each of the four functions is an invariant by itself.
+
+```@example tutorial
+sμ.B == mode.B, maximum(abs, s1.B - I)
+```
+
+Each subspace gives an action. In the subspace of ``e^{i\mu}`` the first
+function is led by ``z``: it is ``w``, and ``|w|^2/2`` is `invariant(ka, 1)`,
+the `K` used above. In the subspace of 1 the first function is real and led
+by ``|z|^2 = 2J``. Half of it starts with the linear action ``J``, and
+[`approximate_invariant`](@ref)`(ka, 1)` returns it.
+
+```@example tutorial
+Iμ(x) = abs2(sμ.functions[1](x)) / 2    # |w|²/2: the same as K
+I1(x) = real(s1.functions[1](x)) / 2    # the same as approximate_invariant(ka, 1)
+(Iμ(x0), K(x0)), (I1(x0), approximate_invariant(ka, 1)(x0))
+```
+
+Both start with ``J = 0.02`` and differ by terms of higher degree.
+``|w|^2/2`` is a polynomial of degree 18, the square of one of degree 9, while
+the eigenvalue-1 invariant has degree 9.
+
 [`invariant_fluctuation`](@ref)`(g, orbit)` evaluates ``|g|`` at every turn of
 an orbit and returns ``\mathrm{std}(|g|)/\mathrm{mean}(|g|)``, which vanishes
-for an exact invariant. Three actions are compared below: the linear action
-``|z|^2/2``, computed with `to_normal`; the Koopman action ``|w|^2/2``, which is
-`K` from above; and the normal-form action ``|\zeta|^2/2``, where ``\zeta`` is
-the nonlinear normal-form coordinate (`actions(nf, x)` returns one action per
-degree of freedom):
+for an exact invariant. Four actions are compared below: the linear action
+``|z|^2/2``, computed with `to_normal`; the two Koopman actions just built;
+and the normal-form action ``|\zeta|^2/2``, where ``\zeta`` is the nonlinear
+normal-form coordinate (`actions(nf, x)` returns one action per degree of
+freedom):
 
 ```@example tutorial
 linear_action(x) = abs2(only(to_normal(ka.normalization, x))) / 2
-println("  a     linear |z|²/2  Koopman |w|²/2  normal form |ζ|²/2")
+println("  a     linear |z|²/2  e^{iμ}: |w|²/2  eigenvalue 1  normal form |ζ|²/2")
 for a in (0.05, 0.1, 0.2, 0.3)
     orb = orbit(f, [a, 0.0], 4096)
-    @printf("  %.2f  %.1e        %.1e         %.1e\n", a, invariant_fluctuation(linear_action, orb),
-            invariant_fluctuation(K, orb), invariant_fluctuation(x -> actions(nf, x)[1], orb))
+    @printf("  %.2f  %.1e        %.1e         %.1e       %.1e\n", a,
+            invariant_fluctuation(linear_action, orb), invariant_fluctuation(Iμ, orb),
+            invariant_fluctuation(I1, orb), invariant_fluctuation(x -> actions(nf, x)[1], orb))
 end
 ```
 
 The linear action varies by 2 to 11 percent along these orbits, the nonlinear
-actions by orders of magnitude less, and the two nonlinear actions agree with
-each other. Each doubling of the amplitude multiplies their fluctuation by
-about 500 to 600, close to ``2^9 = 512``. That is the expected scaling: the
-first terms the order-9 analysis misses have degree 10, a relative correction
-of order ``a^9``.
+actions by orders of magnitude less. ``|w|^2/2`` and the normal-form action
+agree with each other. Each doubling of the amplitude multiplies their
+fluctuation by about 500 to 600, close to ``2^9 = 512``. That is the expected
+scaling: the first terms the order-9 analysis misses have degree 10, a relative
+correction of order ``a^9``. The eigenvalue-1 invariant fluctuates more, by a
+factor of 6 at ``a = 0.05``, and each doubling multiplies its fluctuation by
+about 260 to 330, close to ``2^8``. From the same map it is one order less
+accurate, because it starts at degree 2 where ``w`` starts at degree 1 (see
+[The method](@ref)).
 
 [`phase_portrait`](@ref) draws the contours of ``|w|^2/2`` through the starting
 points together with the tracked orbits. On the left, each orbit shows as a
@@ -505,36 +577,27 @@ locked to a resonance, in the islands, no polynomial ``w`` exists.
 
 ## The same matrix, other methods
 
-The Koopman matrix holds more than this one eigenfunction
-([Subspaces, Jordan chains and invariants](@ref)). Two other classical
-constructions are read from it.
-
-The monomials ``|z|^{2k}`` have the eigenvalue 1, and their subspace gives
-real polynomials ``I`` with ``I \circ M = I`` up to the truncation order.
-[`approximate_invariant`](@ref)`(ka, 1)` returns the one that starts with the
-linear action ``J``. It is a polynomial of degree 9, while ``|w|^2/2`` has
-degree 18.
-
-The Jordan form of ``K`` on the subspace of ``\lambda`` is L. H. Yu's
-square-matrix method ([`jordan_form`](@ref)). The five monomials of that
-subspace form a single Jordan chain (`blocks [5]`). Its first two functions
-``w_0, w_1`` give the phase advance as ``-i w_1/w_0``:
+The Koopman matrix has a subspace for every eigenvalue ``\lambda^n``, not
+only the two used above: `koopman_subspace(ka, [2])`, for example, holds the
+functions that rotate with the second harmonic
+([Subspaces, Jordan chains and invariants](@ref)). The polynomial invariants of
+eigenvalue 1 are one classical construction read from it. L. H. Yu's
+square-matrix method is another: the Jordan form of ``K`` on the subspace of
+``\lambda``, the `sμ` selected above ([`jordan_form`](@ref)). The five
+monomials of that subspace form a single Jordan chain (`blocks [5]`). Its
+first two functions ``w_0, w_1`` give the phase advance as ``-i w_1/w_0``:
 
 ```@example tutorial
-I1 = approximate_invariant(ka, 1)      # eigenvalue 1, starts with the linear action
-jf = jordan_form(ka, 1)                # square-matrix method
+jf = jordan_form(ka, sμ)               # square-matrix method; jordan_form(ka, 1) is the same
 ```
 
 ```@example tutorial
 w0, w1 = jf.functions[1], jf.functions[2]
-(invariant_fluctuation(I1, ref), -im * w1(x0) / w0(x0) ≈ φ)
+-im * w1(x0) / w0(x0) ≈ φ
 ```
 
 The square-matrix phase advance equals the Koopman phase advance ``\varphi``:
-it is the same chain, ``w_1 = Lw``. The eigenvalue-1 invariant fluctuates more
-than ``|w|^2/2`` from the same map (``3.1 \times 10^{-6}``, previous section).
-It is one order less accurate, because it starts at degree 2 where ``w`` starts
-at degree 1 (see [The method](@ref)).
+it is the same chain, ``w_1 = Lw``.
 
 ## Where the expansion stops
 
