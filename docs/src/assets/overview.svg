@@ -1,0 +1,136 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 786" width="860" height="786" xml:space="preserve">
+<title>How Konda is organised</title>
+<desc>The one-turn map f is either expanded into a Taylor map, which the Koopman analysis, the normal form and the subspace methods work on, or iterated directly for tracking, invariant flows, invariant tori and EDMD. Both sides feed the plotting functions.</desc>
+<!--
+  Hand-written diagram for docs/src/index.md. Each <text> line is one line of
+  the figure; edit it in place. Boxes: x, y, width, height in the rect; text
+  baselines are 18 px apart. Keep the function names in step with the exports.
+-->
+<defs>
+  <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#4b5563"/></marker>
+  <marker id="arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#3d6fb3"/></marker>
+</defs>
+<style>
+  text { white-space: pre; }
+  .t  { font: 700 14.5px 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif; fill: #1f2937; }
+  .s  { font: 12px 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif; fill: #4b5563; }
+  .c  { font: 12.5px Menlo, Consolas, 'DejaVu Sans Mono', 'Liberation Mono', monospace; fill: #111827; }
+  .b  { font-weight: 700; }
+  .h  { font: 700 12px 'Helvetica Neue', Helvetica, Arial, 'Liberation Sans', sans-serif; letter-spacing: 0.08em; }
+  .arrow  { stroke: #4b5563; stroke-width: 1.6; fill: none; marker-end: url(#arrow); }
+  .bus    { stroke: #3d6fb3; stroke-width: 1.6; fill: none; stroke-dasharray: 5 4; }
+  .busend { stroke: #3d6fb3; stroke-width: 1.6; fill: none; stroke-dasharray: 5 4; marker-end: url(#arrow-blue); }
+  .blue   { fill: #ffffff; stroke: #3d6fb3; stroke-width: 1.3; }
+  .orange { fill: #ffffff; stroke: #c46a1b; stroke-width: 1.3; }
+</style>
+
+<rect x="0.5" y="0.5" width="859" height="785" rx="10" fill="#ffffff" stroke="#e5e7eb"/>
+
+<!-- The map -->
+<rect x="12" y="12" width="836" height="94" rx="8" fill="#f3f4f6" stroke="#6b7280" stroke-width="1.3"/>
+<text class="t" x="28" y="34">The one-turn map f<tspan class="s">   a Julia function of the phase-space vector (x₁, p₁, x₂, p₂, …)</tspan></text>
+<text class="c b" x="28" y="58">f = henon_map(0.215)<tspan class="s" font-weight="400">   or any function written generically, since it is evaluated on power series</tspan></text>
+<text class="s" x="28" y="76">Model maps: <tspan class="c">henon_map  henon_map_4d  mcmillan_map  mcmillan_map_4d  cubic_map  sextupole_octupole_map</tspan></text>
+<text class="s" x="28" y="94">A lattice, with TrackPad loaded: <tspan class="c">f = transverse_map(ring, beam)   closed_orbit(ring, beam)</tspan></text>
+
+<line class="arrow" x1="256" y1="106" x2="256" y2="135"/>
+<text class="s" x="266" y="125">expand about the fixed point</text>
+<line class="arrow" x1="680" y1="106" x2="680" y2="135"/>
+<text class="s" x="690" y="125">iterate</text>
+
+<!-- Left lane: the Taylor map -->
+<rect x="12" y="136" width="488" height="486" rx="8" fill="#f4f8fd" stroke="#bcd0ea"/>
+<text class="h" x="24" y="158" fill="#1f4e8c">EXPAND f: THE TAYLOR MAP</text>
+<text class="s" x="24" y="176">linear algebra on truncated power series, no tracking</text>
+
+<rect class="blue" x="24" y="190" width="464" height="94" rx="6"/>
+<text class="t" x="36" y="212">Maps and observables</text>
+<text class="c b" x="36" y="236">m = TaylorMap(f, nv, order)<tspan class="s" font-weight="400">   lattice: </tspan><tspan font-weight="400">TaylorMap(ring, beam)</tspan></text>
+<text class="c" x="36" y="254">compose  inverse  restrict  change_coordinates</text>
+<text class="c" x="36" y="272">linear_normalization(m)  linear_tunes  to_normal</text>
+
+<line class="arrow" x1="114" y1="284" x2="114" y2="307"/>
+<line class="arrow" x1="352" y1="284" x2="352" y2="307"/>
+
+<rect class="blue" x="24" y="308" width="180" height="184" rx="6"/>
+<text class="t" x="36" y="330">Normal forms</text>
+<text class="t" x="36" y="348">and resonances</text>
+<text class="c b" x="36" y="372">nf = normal_form(m)</text>
+<text class="c" x="36" y="390">detuning(nf)</text>
+<text class="c" x="36" y="408">tunes(nf, x)</text>
+<text class="c" x="36" y="426">actions(nf, x)</text>
+<text class="c" x="36" y="444">normal_coordinates</text>
+<text class="c" x="36" y="462">resonance_table</text>
+<text class="c" x="36" y="480">driving_terms(ka, j)</text>
+
+<rect class="blue" x="216" y="308" width="272" height="184" rx="6"/>
+<text class="t" x="228" y="330">Koopman eigenfunctions</text>
+<text class="c b" x="228" y="354">ka = koopman_analysis(m)</text>
+<text class="c" x="228" y="372">ka.modes[j]  koopman_residual</text>
+<text class="c" x="228" y="390">tune(ka, j, x)  action(ka, j, x)</text>
+<text class="c" x="228" y="408">phase_advance(ka, j, x)</text>
+<text class="c" x="228" y="426">eigenfunction(ka, j)  invariant</text>
+<text class="c" x="228" y="444">eigenfunction_map(ka)</text>
+<text class="c" x="228" y="462">from_eigenfunctions</text>
+<text class="c" x="228" y="480">convergence_metric</text>
+
+<line class="arrow" x1="352" y1="492" x2="352" y2="515"/>
+
+<rect class="blue" x="24" y="516" width="464" height="94" rx="6"/>
+<text class="t" x="36" y="538">Subspaces, Jordan chains and invariants</text>
+<text class="c b" x="36" y="562">koopman_subspace(ka, n)<tspan font-weight="400">   jordan_form(ka, j)</tspan></text>
+<text class="c" x="36" y="580">approximate_invariants(ka)   approximate_invariant(ka, j)</text>
+<text class="c" x="36" y="598">koopman_matrix(m)   chain_function(ka, j, k)</text>
+
+<!-- Right lane: the map itself -->
+<rect x="512" y="136" width="336" height="486" rx="8" fill="#fdf6ee" stroke="#ecd2b4"/>
+<text class="h" x="524" y="158" fill="#9a4d0e">ITERATE f: THE MAP ITSELF</text>
+<text class="s" x="524" y="176">tracking, checks and non-perturbative methods</text>
+
+<rect class="orange" x="524" y="190" width="312" height="130" rx="6"/>
+<text class="t" x="536" y="212">Tracking and NAFF</text>
+<text class="c b" x="536" y="236">orb = orbit(f, x, nturns)</text>
+<text class="c" x="536" y="254">tune_naff(orb)  naff  tune_difference</text>
+<text class="c" x="536" y="272">invariant_fluctuation(w, orb)</text>
+<text class="c" x="536" y="290">dynamic_aperture  survives</text>
+<text class="c" x="536" y="308">lyapunov_exponent</text>
+
+<rect class="orange" x="524" y="334" width="312" height="76" rx="6"/>
+<text class="t" x="536" y="356">Invariant flows</text>
+<text class="c b" x="536" y="380">invariant_flow_tunes(f, K, x)</text>
+<text class="c" x="536" y="398">hamiltonian_flow  symplectic_gradient</text>
+
+<rect class="orange" x="524" y="424" width="312" height="94" rx="6"/>
+<text class="t" x="536" y="446">Invariant tori</text>
+<text class="c b" x="536" y="470">t = invariant_torus(f, guess)</text>
+<text class="c" x="536" y="488">InvariantTorus  torus_error</text>
+<text class="c" x="536" y="506">torus_deviation  transverse_growth</text>
+
+<rect class="orange" x="524" y="532" width="312" height="76" rx="6"/>
+<text class="t" x="536" y="554">EDMD and fitted invariants</text>
+<text class="c b" x="536" y="578">edmd_matrix(basis, X, Y)</text>
+<text class="c" x="536" y="596">fit_invariant(f, basis, points)</text>
+
+<!-- From the analysis to the methods on the map itself -->
+<polyline class="bus" points="488,400 506,400"/>
+<polyline class="bus" points="506,255 506,471"/>
+<line class="busend" x1="506" y1="255" x2="523" y2="255"/>
+<line class="busend" x1="506" y1="372" x2="523" y2="372"/>
+<line class="busend" x1="506" y1="471" x2="523" y2="471"/>
+
+<!-- Plotting -->
+<line class="arrow" x1="256" y1="622" x2="256" y2="651"/>
+<line class="arrow" x1="680" y1="622" x2="680" y2="651"/>
+
+<rect x="12" y="652" width="836" height="76" rx="8" fill="#eff7ef" stroke="#3f8a43" stroke-width="1.3"/>
+<text class="t" x="28" y="674">Plotting<tspan class="s">   plot data from either side; draw it with </tspan><tspan class="c">plot(x)</tspan><tspan class="s"> (Makie) or </tspan><tspan class="c">PlotlyBase.Plot(x)</tspan></text>
+<text class="c" x="28" y="698">amplitude_scan(ka, amplitudes; map = f)   phase_portrait(ka, orbits)   action_angle(ka, orb)</text>
+<text class="c" x="28" y="716">tune_diagram(ka)   working_point_diagram(ka)   frequency_map(f, points)</text>
+
+<!-- Legend -->
+<line class="arrow" x1="24" y1="748" x2="56" y2="748"/>
+<text class="s" x="64" y="752">input of the next step</text>
+<line class="busend" x1="236" y1="748" x2="268" y2="748"/>
+<text class="s" x="276" y="752">passes <tspan class="c">w = eigenfunction(ka, j)</tspan>,  <tspan class="c">K = invariant(ka, j)</tspan>  and first guesses</text>
+<text class="s" x="24" y="772">x: a phase-space point, measured from the fixed point     j: a degree of freedom     n: a vector of mode numbers</text>
+</svg>

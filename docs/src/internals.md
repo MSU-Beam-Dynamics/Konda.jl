@@ -102,7 +102,8 @@ once. Then:
    deterministic inputs;
 3. add it to the [API reference](@ref) and to the guide page it belongs to.
    The documentation build fails when an exported, documented name is missing
-   from the pages.
+   from the pages. A main entry point also goes in the diagram on the home
+   page, `docs/src/assets/overview.svg`, which is written by hand.
 
 ## Tests and documentation
 

@@ -143,7 +143,7 @@ end
 
 """
     invariant_flow_tunes(M, invariants, z0; phases, T0, tau0, rtol=1e-12,
-                         maxiter=40, nwind=4)
+                         maxiter=40, nwind=4, maxsteps=10^6)
 
 Fundamental frequencies of the orbit of the map `M` through `z0`, from `n`
 invariants in involution `invariants = (K₁, …, Kₙ)` for `n` degrees of freedom
@@ -171,6 +171,36 @@ loop times) and `tau0`.
 Returns a named tuple `(tunes, tau, T, residuals)`; `tunes` is in `(-1/2, 1/2]`
 when the guesses come from `phases`, and `residuals` holds the phase-space
 mismatch of the one-turn solution followed by those of the loops.
+
+The method throws an exception when it cannot measure the winding of a flow,
+when the winding matrix is singular, or when a flow cannot be integrated (see
+[`hamiltonian_flow`](@ref)). Approximate invariants outside the region where
+they are accurate do this often. The guesses come from an RK4 sweep of up to
+`maxsteps` steps per invariant, `nwind` turns of the fastest phase. Where a
+flow does not wind, the sweep runs to the end before it throws, which takes
+seconds with the default `10^6`. When each invariant is close to the action of
+one plane, four turns take at most about 1300 steps. For a scan over many
+starting points, `maxsteps = 5000` therefore makes this failure cheap, and
+catching the exception records the point as failed instead of ending the scan:
+
+```julia
+tunes(z) = try
+    invariant_flow_tunes(M, invariants, z; rtol=1e-9, maxsteps=5000).tunes
+catch
+    fill(NaN, length(z) ÷ 2)
+end
+```
+
+A `rtol` of `1e-9` is enough for approximate invariants, whose own error is
+much larger.
+
+Two limits remain with approximate invariants. `maxsteps` bounds only the
+sweep: the flows of the Newton solve are integrated with no bound on the time or
+on the region, so a flow that leaves the region where the invariants are
+accurate can make a single call take minutes. And small `residuals` do not
+guarantee accurate tunes there. In particular, where the action of a plane is
+close to zero, its flow hardly moves the point, the one-turn equation hardly
+constrains that flow time, and the tune of that plane is poorly determined.
 """
 function invariant_flow_tunes(M, invariants, z0::AbstractVector; phases=_plane_phases,
                               T0=nothing, tau0=nothing, rtol::Real=1e-12,
