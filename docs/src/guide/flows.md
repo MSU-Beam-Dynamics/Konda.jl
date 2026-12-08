@@ -48,6 +48,21 @@ x0 = [0.2, 0.0]
 invariant_flow_tunes(g, invariant(ka, 1), x0).tunes, tune_naff(orbit(g, x0, 4096))
 ```
 
+## Scans
+
+Beyond the region where an approximate invariant is accurate, its flows can
+run away, take a long time, or close on the wrong loops. The method then
+returns `NaN` in every field, and three limits decide how soon it gives up:
+a flow is lost when a coordinate exceeds `bound` in absolute value, when a
+flow time exceeds `maxtime`, or when an integration needs more than `maxsteps`
+steps. For a scan over many starting points, set all three; `rtol = 1e-9` is
+enough for approximate invariants:
+
+```@example flows
+limits = (rtol=1e-9, maxsteps=5000, bound=1, maxtime=20)
+[invariant_flow_tunes(g, invariant(ka, 1), [x, 0.0]; limits...).tunes[1] for x in (0.2, 0.4, 0.6)]
+```
+
 ## The flow itself
 
 [`hamiltonian_flow`](@ref) transports a point along the flow of an invariant

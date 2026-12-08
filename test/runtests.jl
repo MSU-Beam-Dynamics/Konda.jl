@@ -292,6 +292,31 @@ end
     ka = koopman_analysis(TaylorMap(f, 2, 9))
     rk = invariant_flow_tunes(f, invariant(ka, 1), [0.2, 0.0])
     @test rk.tunes[1] ≈ tune_naff(orbit(f, [0.2, 0.0], 4096)) atol = 5e-6
+
+    # a lost point is NaN: the flow of x p is hyperbolic, x = eᵗ
+    @test hamiltonian_flow(z -> z[1] * z[2], [1.0, 1.0], 10.0)[1] ≈ exp(10) rtol = 1e-9
+    @test all(isnan, hamiltonian_flow(z -> z[1] * z[2], [1.0, 1.0], 10.0; bound=100))
+    @test all(isnan, hamiltonian_flow(H, [1.0, 0.0], 100.0; maxsteps=10))
+    # and so are the tunes when a loop takes longer than maxtime, or the orbit
+    # (which reaches |x| = 0.529) leaves the bound
+    z0 = [0.5, 0.2]
+    @test all(isnan, invariant_flow_tunes(M, K, z0; maxtime=0.9 * r.T[1]).tunes)
+    @test all(isnan, invariant_flow_tunes(M, K, z0; bound=0.52).tunes)
+    @test invariant_flow_tunes(M, K, z0; bound=0.53).tunes ≈ r.tunes atol = 1e-12
+    # beyond the region of the approximate invariant the loop solve collapses to
+    # the trivial loop T = 0; the method reports no result instead of a tune of 10¹⁴
+    @test all(isnan, invariant_flow_tunes(f, invariant(ka, 1), [0.6, 0.0]).tunes)
+
+    # two uncoupled McMillan maps, with one plane at a small amplitude: the sweep
+    # that guesses the loops must not alias the phase of that plane
+    m1, m2 = mcmillan_map(1.6, 1.0), mcmillan_map(0.4, 1.0)
+    k1, k2 = mcmillan_invariant(1.6, 1.0), mcmillan_invariant(0.4, 1.0)
+    Mu(z) = [m1(z[1:2]); m2(z[3:4])]
+    Ku = (z -> k1((z[1], z[2])), z -> k2((z[3], z[4])))
+    for zu in ([0.003, 0.0, 0.3, 0.0], [0.3, 0.0, 1e-4, 0.0])
+        ru = invariant_flow_tunes(Mu, Ku, zu)
+        @test ru.tunes ≈ [tune_naff(orbit(m1, zu[1:2], 4096)), tune_naff(orbit(m2, zu[3:4], 4096))] atol = 1e-9
+    end
 end
 
 @testset "survival and dynamic aperture" begin
