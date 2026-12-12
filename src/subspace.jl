@@ -297,18 +297,215 @@ function approximate_invariants(ka::KoopmanAnalysis; tol::Real=1e-9)
 end
 
 """
-    approximate_invariant(ka, j) -> PolyFunction
+    approximate_invariant(ka, j; select=:normal, box=1.0, M=nothing, points=nothing,
+                          turns=1, weight=nothing) -> PolyFunction
 
-The polynomial approximate invariant that starts with the linear action `Jⱼ`:
-half of the eigenvalue-1 Koopman function led by `|zⱼ|²`. Compare with
+The polynomial approximate invariant that starts with the linear action `Jⱼ`,
+taken from the eigenvalue-1 Koopman subspace. Compare with
 [`invariant`](@ref)`(ka, j) = |wⱼ|²/2`, built from the eigenvalue `exp(iμⱼ)`.
+
+The invariant is not unique: adding any combination of the other functions of
+the subspace with leading degree 4 or more ([`approximate_invariants`](@ref),
+led by `Πₖ |zₖ|^(2aₖ)` with `Σₖ aₖ ≥ 2`) gives another polynomial with the same
+quadratic part `Jⱼ` and `g ∘ M = g` up to the truncation order. The result is
+
+    g = F_eⱼ / 2 + Σₐ βₐ Fₐ,
+
+and `select` chooses the coefficients `βₐ`:
+
+- `:normal` (default): `β = 0`, half of the function led by `|zⱼ|²`. In
+  normal coordinates `g` has no other `Πₖ |zₖ|^(2aₖ)` term, so the higher
+  terms average to zero on the tori of the linear map.
+- `:minnorm`: the minimum-norm choice of the recursive construction of Li,
+  Xu and Hao (arXiv:2501.07568), which solves the even-degree equations with
+  the pseudo-inverse: at every even degree `2k`, the coefficients of `g` in
+  the phase-space monomials are orthogonal (Euclidean) to those of the
+  functions of the linear invariants `Π Jₖ^aₖ` with `Σ aₖ = k`. The choice
+  depends on the units of the coordinates.
+- `:residual`: residual averaging, the extension of the same construction.
+  For `k = 2, 3, …` in turn, the `βₐ` with `Σ aₖ = k` minimise the Dirichlet
+  energy `∫ |∇r|²` over the box of the leading one-turn residual `r` of `g`
+  truncated at degree `2k`: the residual at degree `2k + 1`, or at `2k + 2`
+  when the first does not depend on these `βₐ` (maps odd under `x → -x`).
+  `box` is a half-width common to all coordinates, a vector of half-widths, or
+  a vector of `(lo, hi)` pairs. The residual is homogeneous, so a symmetric box
+  matters only through its shape. The `βₐ` with no residual degree within the
+  truncation order stay 0.
+- `:fit`: all `βₐ` together minimise `Σₓ w(x)² Σₜ [g(Mᵗ(x)) - g(x)]²` over
+  the sample `points`, with the map `M` (a callable, normally the exact map)
+  applied `t` times for each `t` in `turns`, as in [`fit_invariant`](@ref).
+  The quadratic part stays `Jⱼ`, and the fit is confined to the subspace, so
+  it keeps `g ∘ M = g` up to the truncation order. The sample should avoid
+  the region where particles are lost.
+
+The options other than `:normal` need an analysis without `resonances`.
+
+# Examples
+
+```julia-repl
+julia> f, K = mcmillan_map(1.6, 1.0), mcmillan_invariant(1.6, 1.0);   # integrable: K ∘ f = K
+
+julia> ka = koopman_analysis(TaylorMap(f, 2, 7));
+
+julia> orb = orbit(f, [0.5, 0.0], 1024);
+
+julia> invariant_fluctuation(approximate_invariant(ka, 1), orb)
+0.17503309778207424
+
+julia> invariant_fluctuation(approximate_invariant(ka, 1; select=:minnorm), orb)
+0.0015329796059497874
+
+julia> g = approximate_invariant(ka, 1; select=:residual);
+
+julia> invariant_fluctuation(g, orb)                  # exact: g = K/1.2
+2.8500655789554876e-15
+
+julia> g([0.3, 0.1]) / K([0.3, 0.1])
+0.8333333333333336
+
+julia> pts = [[r * cos(t), r * sin(t)] for r in 0.05:0.05:0.5 for t in 0:0.3:6];
+
+julia> invariant_fluctuation(approximate_invariant(ka, 1; select=:fit, M=f, points=pts), orb)
+1.8583989107332196e-15
+```
 """
-function approximate_invariant(ka::KoopmanAnalysis, j::Integer)
+function approximate_invariant(ka::KoopmanAnalysis, j::Integer; select::Symbol=:normal,
+                               box=1.0, M=nothing, points=nothing, turns=1, weight=nothing)
+    select in (:normal, :minnorm, :residual, :fit) || throw(ArgumentError(
+        "select must be :normal, :minnorm, :residual or :fit, got :$select"))
     inv = approximate_invariants(ka)
     nd = length(ka.modes)
+    1 <= j <= nd || throw(ArgumentError("j must be between 1 and $nd"))
     target = [k == j ? 1 : 0 for k in 1:nd]
     a = findfirst(==(target), inv.exponents)
     a === nothing && throw(ArgumentError("the truncation order is below 2"))
-    f = inv.functions[a]
-    return PolyFunction(f.basis, f.c ./ 2)
+    b = ka.map.basis
+    g = inv.functions[a].c ./ 2
+    select === :normal && return PolyFunction(b, g)
+    isempty(ka.resonances) || throw(ArgumentError(
+        "select = :$select needs an analysis without resonances"))
+    free = [i for i in eachindex(inv.exponents) if sum(inv.exponents[i]) >= 2]
+    F = [inv.functions[i].c for i in free]           # coefficient vectors of the Fₐ
+    k = [sum(inv.exponents[i]) for i in free]        # Σ aₖ: Fₐ starts at degree 2k
+    if select === :minnorm
+        _select_minnorm!(g, F, k, b)
+    elseif select === :residual
+        _select_residual!(g, F, k, ka.map, _box_limits(box, b.nv)...)
+    else
+        (M === nothing || points === nothing) && throw(ArgumentError(
+            "select = :fit needs the map M and the sample points"))
+        _select_fit!(g, F, b, M, points, turns, weight)
+    end
+    return PolyFunction(b, g)
+end
+
+# minimum norm: at each even degree 2k, the block of g is made orthogonal to the
+# blocks of the Fₐ with Σa = k (the linear invariants of degree 2k)
+function _select_minnorm!(g, F, k, b::MonomialBasis)
+    for kk in sort!(unique(k))
+        cols = findall(==(kk), k)
+        blk = b.blocks[2kk+1]
+        P = reduce(hcat, [F[c][blk] for c in cols])
+        β = -(P \ g[blk])
+        for (c, βc) in zip(cols, β)
+            g .+= βc .* F[c]
+        end
+    end
+    return g
+end
+
+function _box_limits(box, nv::Int)
+    lims = if box isa Real
+        fill((-Float64(box), Float64(box)), nv)
+    else
+        length(box) == nv || throw(DimensionMismatch("box needs $nv entries, got $(length(box))"))
+        [l isa Real ? (-Float64(l), Float64(l)) : (Float64(l[1]), Float64(l[2])) for l in box]
+    end
+    all(l -> l[1] < l[2], lims) || throw(ArgumentError("box: need lo < hi in every coordinate"))
+    return first.(lims), last.(lims)
+end
+
+# ∫ over the box of the monomial with exponents e
+_box_integral(e, lo, hi) = prod((hi[v]^(e[v] + 1) - lo[v]^(e[v] + 1)) / (e[v] + 1) for v in eachindex(e))
+
+# Dirichlet Gram matrix of the monomials idx over the box: G[a, b] = ∫ ∇ψₐ · ∇ψ_b
+function _dirichlet_gram(b::MonomialBasis, idx, lo, hi)
+    G = zeros(length(idx), length(idx))
+    for (p, i) in enumerate(idx), (q, l) in enumerate(idx)
+        ei, el = b.exps[i, :], b.exps[l, :]
+        s = 0.0
+        for v in 1:b.nv
+            (ei[v] > 0 && el[v] > 0) || continue
+            e = ei .+ el
+            e[v] -= 2
+            s += ei[v] * el[v] * _box_integral(e, lo, hi)
+        end
+        G[p, q] = s
+    end
+    return G
+end
+
+# residual averaging (Li, Xu, Hao): for k = 2, 3, …, the βₐ with Σa = k minimise the
+# Dirichlet energy over the box of the leading residual of g truncated at degree 2k
+function _select_residual!(g, F, k, m::TaylorMap, lo, hi)
+    b = m.basis
+    h = max.(abs.(lo), abs.(hi))
+    scale = [prod(h .^ b.exps[i, :]) for i in 1:b.N]   # monomial sizes on the box
+    for kk in sort!(unique(k))
+        d = 2kk
+        cols = findall(==(kk), k)
+        keep = 1:last(b.blocks[d+1])
+        C = zeros(1 + length(cols), b.N)
+        C[1, keep] .= g[keep]
+        for (r, c) in enumerate(cols)
+            C[1+r, keep] .= F[c][keep]
+        end
+        R = _compose_coeffs(C, m.c, b, Float64)       # the truncated functions after one turn
+        size_F = norm(C[2:end, :] .* scale')
+        for e in d+1:b.order
+            blk = b.blocks[e+1]
+            Bm = permutedims(R[2:end, blk])            # residual per unit βₐ
+            norm(Bm .* scale[blk]) > 1e-10 * size_F || continue
+            G = _dirichlet_gram(b, blk, lo, hi)
+            β = -((Bm' * G * Bm) \ (Bm' * G * R[1, blk]))
+            for (c, βc) in zip(cols, β)
+                g .+= βc .* F[c]
+            end
+            break
+        end
+    end
+    return g
+end
+
+# joint least-squares fit of all βₐ: the change of g over the sample and turns
+function _select_fit!(g, F, b::MonomialBasis, M, points, turns, weight)
+    X = _point_matrix(points)
+    size(X, 1) == b.nv || throw(DimensionMismatch("points need $(b.nv) coordinates"))
+    ts = _turn_list(turns)
+    C = hcat(g, F...)                                  # N × (1 + number of βₐ)
+    D = Matrix{Float64}(undef, size(X, 2) * length(ts), size(C, 2))
+    row = 0
+    for x in eachcol(X)
+        w = weight === nothing ? 1.0 : Float64(weight(x))
+        m0 = monomials(b, x)
+        y, t0 = x, 0
+        for t in ts
+            while t0 < t
+                y = M(y)
+                t0 += 1
+            end
+            D[row+=1, :] .= w .* (transpose(C) * (monomials(b, collect(Float64, y)) .- m0))
+        end
+    end
+    all(isfinite, D) || throw(ArgumentError(
+        "the map left the finite range from a sample point: use points that survive"))
+    size(D, 1) > size(C, 2) - 1 || throw(ArgumentError(
+        "need more than $(size(C, 2) - 1) sample rows, got $(size(D, 1))"))
+    A = D[:, 2:end]
+    s = [(c = norm(col); c > 0 ? c : 1.0) for col in eachcol(A)]
+    β = -((A ./ s') \ D[:, 1]) ./ s
+    for (c, βc) in zip(eachindex(F), β)
+        g .+= βc .* F[c]
+    end
+    return g
 end

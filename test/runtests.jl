@@ -657,6 +657,84 @@ end
     @test approximate_invariants(kr).defect > 1e-6
 end
 
+@testset "Selection of the eigenvalue-1 invariant" begin
+    # the map of Li, Xu and Hao (arXiv:2501.07568): rotation by ν, then the kick
+    # p += κx² + x³; their invariant, normalised to the quadratic part x² + p²
+    ν, κ = 1 / 3 + 0.01, 0.1
+    sn, cs = sincos(2π * ν)
+    rk(z) = (x = cs * z[1] + sn * z[2]; p = -sn * z[1] + cs * z[2]; [x, p + κ * x^2 + x^3])
+    ka = koopman_analysis(TaylorMap(rk, 2, 8))
+    b = ka.map.basis
+    coeffs(g, d) = [g.c[monomial_index(b, [d - k, k])] / g.c[monomial_index(b, [2, 0])] for k in 0:d]
+    gr = approximate_invariant(ka, 1; select=:residual)
+    gm = approximate_invariant(ka, 1; select=:minnorm)
+    @test coeffs(gr, 2) ≈ [1, 0, 1] atol = 1e-12
+    @test coeffs(gr, 3) ≈ [-0.277877, -0.1, 0.780012, 0] atol = 1e-6
+    @test coeffs(gr, 4) ≈ [-2.822153, -1.078001, -5.549268, 0, -3.180264] atol = 1e-6
+    # minimum norm: the quartic and sextic blocks are orthogonal to (x² + p²)², (x² + p²)³;
+    # residual averaging adds c₆* (x² + p²)³ with the published c₆* = 0.254665
+    n4, n6 = [1, 0, 2, 0, 1], [1, 0, 3, 0, 3, 0, 1]
+    @test abs(coeffs(gm, 4)' * n4) < 1e-12
+    @test abs(coeffs(gm, 6)' * n6) < 1e-12
+    @test (coeffs(gr, 6) - coeffs(gm, 6))' * n6 / (n6' * n6) ≈ 0.254665 atol = 1e-6
+    # the choices differ from degree 4 on
+    @test coeffs(gm, 3) ≈ coeffs(gr, 3) rtol = 1e-12
+    # only the shape of a symmetric box matters
+    @test approximate_invariant(ka, 1; select=:residual, box=0.3).c ≈ gr.c rtol = 1e-10
+    @test !(approximate_invariant(ka, 1; select=:residual, box=[1.0, 0.5]).c ≈ gr.c)
+
+    # McMillan map (integrable, odd): residual averaging and the fit recover the exact
+    # invariant K from the order-7 subspace; the other choices do not
+    f, K = mcmillan_map(1.6, 1.0), mcmillan_invariant(1.6, 1.0)
+    km = koopman_analysis(TaylorMap(f, 2, 7))
+    pts = [[r * cos(t), r * sin(t)] for r in 0.05:0.05:0.5 for t in 0:0.3:6]
+    xs = ([0.3, 0.1], [0.1, -0.4], [0.5, 0.2], [-0.6, 0.3])
+    orb = orbit(f, [0.5, 0.0], 1000)
+    for g in (approximate_invariant(km, 1; select=:residual),
+              approximate_invariant(km, 1; select=:fit, M=f, points=pts))
+        @test all(x -> g(x) / K(x) ≈ g(xs[1]) / K(xs[1]), xs)
+        @test invariant_fluctuation(g, orb) < 1e-12
+    end
+    @test invariant_fluctuation(approximate_invariant(km, 1), orb) > 0.1
+    @test invariant_fluctuation(approximate_invariant(km, 1; select=:minnorm), orb) > 1e-3
+
+    # 4-D Hénon: every choice keeps Jⱼ, stays in the subspace (invariant up to the order)
+    g4 = henon_map_4d(0.205, 0.31)
+    k4 = koopman_analysis(TaylorMap(g4, 4, 7))
+    b4 = k4.map.basis
+    i4 = approximate_invariants(k4)
+    x4 = [0.05, 0.0, 0.04, 0.0]
+    orb4 = orbit(g4, x4, 1000)
+    pts4 = [[r * cos(t) * cos(u), r * sin(t) * cos(u), r * cos(t + 1) * sin(u), r * sin(t + 1) * sin(u)]
+            for r in 0.02:0.02:0.12 for t in 0:0.7:6 for u in 0.2:0.4:1.4]
+    gn = approximate_invariant(k4, 2)
+    F = reduce(hcat, [i4.functions[a].c for a in eachindex(i4.exponents) if sum(i4.exponents[a]) >= 2])
+    quad = b4.blocks[3]
+    for sel in (:minnorm, :residual, :fit)
+        g = approximate_invariant(k4, 2; select=sel, box=0.12, M=g4, points=pts4)
+        @test g.c[quad] ≈ gn.c[quad] rtol = 1e-12
+        Δ = g.c - gn.c
+        @test norm(Δ - F * (F \ Δ)) < 1e-10 * norm(Δ)
+        @test maximum(abs, compose(g, k4.map).c - g.c) < 1e-10 * maximum(abs, g.c)
+        @test invariant_fluctuation(g, orb4) < 1e-4
+    end
+    for kk in (2, 3)                    # minimum norm, degrees 4 and 6
+        gmm = approximate_invariant(k4, 2; select=:minnorm)
+        blk = b4.blocks[2kk+1]
+        P = reduce(hcat, [i4.functions[a].c[blk] for a in eachindex(i4.exponents) if sum(i4.exponents[a]) == kk])
+        @test norm(P' * gmm.c[blk]) < 1e-12 * norm(P) * norm(gmm.c[blk])
+    end
+
+    @test_throws ArgumentError approximate_invariant(k4, 1; select=:other)
+    @test_throws ArgumentError approximate_invariant(k4, 1; select=:fit)
+    @test_throws ArgumentError approximate_invariant(k4, 3)
+    @test_throws DimensionMismatch approximate_invariant(k4, 1; select=:residual, box=[0.1, 0.1])
+    @test_throws ArgumentError approximate_invariant(k4, 1; select=:residual, box=[(0.1, -0.1), 1, 1, 1])
+    @test_throws ArgumentError approximate_invariant(k4, 1; select=:fit, M=x -> x .* NaN, points=pts4)
+    kr = koopman_analysis(TaylorMap(henon_map(0.332), 2, 7); resonances=[[3]])
+    @test_throws ArgumentError approximate_invariant(kr, 1; select=:minnorm)
+end
+
 include("plotting.jl")
 
 if Base.find_package("TrackPad") !== nothing

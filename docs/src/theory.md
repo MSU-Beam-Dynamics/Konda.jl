@@ -196,6 +196,40 @@ on two lattices). The eigenvalue-1 invariant of order ``n + 1`` fluctuates as
 little as ``|w_j|^2`` of order ``n``. At small amplitude the gap is large, a
 factor 150 on a FODO cell at 1 mm; near the dynamic aperture it closes.
 
+The invariant led by ``J_j`` is unique only up to the other functions of the
+subspace: ``\tfrac12 F_{\mathbf e_j} + \sum_{|\mathbf a| \ge 2} \beta_{\mathbf a}
+F_{\mathbf a}``, with ``F_{\mathbf a}`` led by ``\prod_k |z_k|^{2a_k}``, is invariant to the same
+order for any ``\beta``. This is also the freedom of the recursive construction of
+Li, Xu and Hao (arXiv:2501.07568). They solve ``V = K^{\mathsf T} V`` degree by degree in
+the phase-space monomials,
+
+```math
+(I - A_{dd})\, V_d = \sum_{e < d} A_{de} V_e ,
+```
+
+where ``A_{dd}`` is the action of the linear map on the monomials of degree ``d``.
+At odd degree ``I - A_{dd}`` is invertible. At degree ``2k`` its null space is spanned
+by the products of linear actions ``\prod_k J_k^{a_k}`` with ``|\mathbf a| = k``,
+which are the leading terms of the ``F_{\mathbf a}``. Every solution of the
+recursion is therefore in the eigenvalue-1 subspace, and the null-space
+components chosen at the even degrees are the ``\beta_{\mathbf a}``.
+
+[`approximate_invariant`](@ref) offers four choices (`select`). The default is
+``\beta = 0``. The minimum-norm choice is the pseudo-inverse solution of the
+recursion. Residual averaging, from the same paper, minimises the Dirichlet
+energy of the leading one-turn residual of the truncated invariant over a box,
+degree by degree. The fit is least squares on a sample of points. The leading
+residual of the invariant truncated at degree ``d`` is
+``(I - A_{ee}) V_e`` at ``e = d + 1`` (or ``d + 2`` for odd maps), so it depends
+only on the linear map and on the subspace functions.
+
+On the integrable McMillan map, residual averaging and the fit recover the exact
+invariant from the order-7 subspace. On the Hénon maps the default is as good as
+or better than the two rules of the paper. On the 4-D Hénon map at order 9 the fit
+reduces the fluctuation of the default by a factor of 2 near the origin, and by 4 to 9 at
+amplitudes 0.15 to 0.45. At order 7 (7 free coefficients instead of 12) it is worse
+than the default, for every sample box tried from ±0.15 to ±0.35.
+
 ### Harmonics and resonance lines
 
 Any integer vector ``\mathbf{n}`` gives a subspace with eigenvalue
