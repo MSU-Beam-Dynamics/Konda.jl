@@ -251,6 +251,16 @@ end
     @test naff(s) ≈ 0.23456789 atol = 1e-7
     @test naff(real.(s)) ≈ 0.23456789 atol = 1e-6
     @test naff([cis(-2π * 0.31 * k) for k in 0:511]) ≈ -0.31 atol = 1e-8
+    # a length that is not a power of two (Bluestein's algorithm for the grid)
+    s1000 = [0.7 * cis(2π * 0.23456789 * k) + 0.05 * cis(2π * 0.41 * k) for k in 0:999]
+    @test naff(s1000) ≈ 0.23456789 atol = 1e-7
+    @test naff(real.(s1000)) ≈ 0.23456789 atol = 1e-6
+    # the grid amplitudes by FFT against the direct Fourier sum
+    for n in (8, 12, 64, 100, 1025)
+        x = [complex(sin(0.3 * k^1.3), cos(0.7 * k)) for k in 0:n-1]
+        direct = [abs(sum(x[k+1] * cis(-2π * m * k / n) for k in 0:n-1)) for m in 0:n-1]
+        @test Konda._dft_amplitudes(x) ≈ direct rtol = 1e-12
+    end
 end
 
 @testset "invariant flows" begin

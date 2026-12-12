@@ -26,6 +26,54 @@ function _spectrum_amplitude(s::AbstractVector{<:Number}, w::Vector{Float64}, ν
     return abs(acc)
 end
 
+# In-place radix-2 FFT, a[m+1] ← Σₖ a[k+1] exp(-2πi m k / n), for n a power of two.
+function _fft!(a::Vector{ComplexF64})
+    n = length(a)
+    j = 0
+    for i in 1:n-1                                   # bit-reversal permutation
+        bit = n >> 1
+        while j & bit != 0
+            j ⊻= bit
+            bit >>= 1
+        end
+        j |= bit
+        i < j && ((a[i+1], a[j+1]) = (a[j+1], a[i+1]))
+    end
+    len = 2
+    while len <= n
+        half = len >> 1
+        for k in 0:half-1
+            t = cis(-2π * k / len)
+            @inbounds for s in 0:len:n-1
+                u, v = a[s+k+1], a[s+k+half+1] * t
+                a[s+k+1], a[s+k+half+1] = u + v, u - v
+            end
+        end
+        len <<= 1
+    end
+    return a
+end
+
+# |Σₖ x[k+1] exp(-2πi m k / n)| for m = 0, …, n - 1: the Fourier amplitudes on
+# the grid of naff, by FFT; for n not a power of two by Bluestein's algorithm,
+# m k = (m² + k² - (m - k)²) / 2, which turns the transform into a convolution
+# with the chirp exp(πi j² / n), done by FFTs of a power-of-two length.
+function _dft_amplitudes(x::Vector{ComplexF64})
+    n = length(x)
+    ispow2(n) && return abs.(_fft!(copy(x)))
+    L = nextpow(2, 2n - 1)
+    chirp = [cis(π * mod(j * j, 2n) / n) for j in 0:n-1]
+    a = zeros(ComplexF64, L)
+    b = zeros(ComplexF64, L)
+    for k in 1:n
+        a[k] = x[k] * conj(chirp[k])
+        b[k] = chirp[k]
+        k > 1 && (b[L-k+2] = chirp[k])
+    end
+    c = _fft!(a) .* _fft!(b)
+    return abs.(_fft!(conj!(c)))[1:n] ./ L              # |inverse FFT| = |FFT of the conjugate| / L
+end
+
 """
     naff(signal; window=2) -> Float64
 
@@ -33,18 +81,22 @@ Fundamental frequency of a turn-by-turn signal by numerical analysis of the
 fundamental frequency: the maximum of the Hann-windowed (power `window`)
 Fourier amplitude, refined beyond the FFT resolution. A complex signal
 `∝ exp(2πi ν n)` returns `ν` in `(-1/2, 1/2]`; a real signal returns `ν` in
-`[0, 1/2]`. The mean is removed first. The cost is `O(n²)` in the signal
-length `n`.
+`[0, 1/2]`. The mean is removed first. The maximum is found by FFT on the grid
+`ν = m/n` and refined by a golden-section search, which evaluates the
+amplitude about 60 times: the cost is about `60 n` sines and cosines for a
+signal of length `n`.
 """
 function naff(signal::AbstractVector{<:Number}; window::Integer=2)
     n = length(signal)
     n >= 8 || throw(ArgumentError("signal too short"))
     s = signal .- sum(signal) / n
     w = [(sin(π * (k - 0.5) / n))^(2 * window) for k in 1:n]
-    grid = eltype(s) <: Real ? (0:n÷2) ./ n : (-(n ÷ 2)+1:n÷2) ./ n
+    ms = eltype(s) <: Real ? (0:n÷2) : (-(n ÷ 2)+1:n÷2)
+    grid = ms ./ n
+    amp = _dft_amplitudes(ComplexF64.(s .* w))
     best, νbest = -1.0, 0.0
-    for ν in grid
-        a = _spectrum_amplitude(s, w, ν)
+    for (m, ν) in zip(ms, grid)
+        a = amp[mod(m, n) + 1]
         a > best && ((best, νbest) = (a, ν))
     end
     # golden-section refinement inside the main lobe

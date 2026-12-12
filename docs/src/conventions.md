@@ -70,7 +70,6 @@ including:
 - **Size.** The Koopman matrix is dense, ``N \times N`` with
   ``N = \binom{n_v + n}{n_v}`` for ``n_v`` variables at order ``n``: 4-D order 9
   has ``N = 715``, 4-D order 13 has ``N = 2380``.
-- [`naff`](@ref) costs ``O(T^2)`` for ``T`` turns.
 
 Planned: resonant normal forms and island analysis, parameter-dependent and
 6-D maps, alternative Koopman bases and data-driven eigenfunctions, and
