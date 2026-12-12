@@ -160,6 +160,10 @@ action_angle
 ActionAngle
 frequency_map
 FrequencyMap
+orbit_view
+OrbitView
+poincare_section
+PoincareSection
 ```
 
 ## Lattices (TrackPad extension)

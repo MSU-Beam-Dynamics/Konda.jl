@@ -1,6 +1,6 @@
 # Plotting
 
-Six functions turn an analysis into a plot-ready result. They need no
+Eight functions turn an analysis or tracking into a plot-ready result. They need no
 plotting package; their fields are plain arrays, so the results can also be
 plotted with any other engine.
 
@@ -12,6 +12,8 @@ plotted with any other engine.
 | [`working_point_diagram`](@ref) | [`WorkingPointDiagram`](@ref) | the distance from the nearest resonance over the tune plane, with the working point and its nearest resonances |
 | [`action_angle`](@ref) | [`ActionAngle`](@ref) | the relative deviation of each action from its mean against its angle along one orbit |
 | [`frequency_map`](@ref) | [`FrequencyMap`](@ref) | the tune change between the two halves of tracked orbits, over the starting points and in the tune plane with the resonance lines |
+| [`orbit_view`](@ref) | [`OrbitView`](@ref) | orbits of a map with two or more degrees of freedom in three coordinates, with a fourth as colour, and the tunes of each |
+| [`poincare_section`](@ref) | [`PoincareSection`](@ref) | the turns of orbits at which the other degrees of freedom are at ``p_k = 0``, ``x_k > 0``, in the plane of one degree of freedom |
 
 Loading [Makie](https://docs.makie.org) (any backend) or
 [PlotlyBase](https://github.com/sglyon/PlotlyBase.jl) /
@@ -165,6 +167,61 @@ tunes locked to it. The points need not form a grid: for a vector of points
 only the tune plane is drawn, and for one degree of freedom the tune against
 the starting coordinate that varies most.
 
+## Orbits in three dimensions
+
+`orbit_view(M, starts; nturns, bound)` tracks each starting point and shows its
+orbit in three phase-space coordinates, by default ``(x_1, p_1, x_2)``, with a
+fourth, ``p_2``, as colour, each orbit in its own 3-D axis. The title of each
+panel gives the tunes of the orbit and its diffusion
+``\log_{10}|\Delta\boldsymbol\nu|``, from NAFF on the two halves of the orbit
+as in the frequency map:
+
+```@example plotting
+starts = [[0.1, 0.0, 0.1, 0.0], [0.037, 0.0, 0.19, 0.0], [0.4, 0.0, 0.4, 0.0]]
+v = orbit_view(G, starts; bound = 1.0)
+plot(v; figure = (size = (1300, 520),))
+```
+
+The first orbit fills a torus. The second fills a thinner tube that winds
+around a periodic orbit of the resonance ``\nu_1 - 2\nu_2 = 1``, seen in the
+frequency map above; its tunes are locked to the resonance,
+
+```@example plotting
+v.tunes[2, 1] - 2v.tunes[2, 2]
+```
+
+and still regular, with a diffusion of ``10^{-10}``. The third leaves the bound
+after a few dozen turns. Without a `bound` a lost orbit is drawn up to its
+overflow, and its last turns then fill its panel. `coordinates` and `color`
+choose other coordinates, for example `coordinates = (1, 3, 4), color = 2`;
+`orbit_view(orbits)` takes orbits already tracked. With PlotlyJS each scene
+can be rotated with the mouse, and hover gives the four coordinates and the
+turn.
+
+## Poincaré sections
+
+`poincare_section(M, starts; nturns, plane)` keeps the turns at which every
+other degree of freedom ``k`` is at ``p_k = 0`` with ``x_k > 0``, within a slab
+``|p_k| \le w \max|p_k|`` of relative half-width ``w`` = `width` (0.01 by
+default), and shows them in the plane ``(x_j, p_j)`` of degree of freedom
+``j`` = `plane`. These turns fix all the angles of a torus but one, so a
+regular orbit draws a closed curve, and a chaotic one scatters over an area.
+The two orbits above, and a chaotic one that survives:
+
+```@example plotting
+s = poincare_section(G, [starts[1], starts[2], [0.35, 0.0, 0.2, 0.0]]; nturns = 200_000, bound = 1.0)
+plot(s; figure = (size = (600, 520),))
+```
+
+The torus gives the large closed curve. The orbit locked to the resonance gives
+the small loop: it circles the point where the resonant periodic orbit crosses
+the section. The chaotic orbit, with a diffusion of about ``10^{-3}``, fills a
+band around both. The orbits are not stored, so tracking runs to millions of
+turns in little memory; with three degrees of freedom there are two slabs and
+about one turn in ``10^5`` is kept. The points lie within about ``w`` of the
+exact section: on the integrable 4-D McMillan map their distance from it falls
+in proportion to ``w``.
+
 ## Action against angle
 
 `action_angle(ka, orbit; normal_form)` shows how far each action is from
@@ -187,6 +244,9 @@ ax = Axis(fig[1, 2])
 plot!(ax, scan; panel = (1, 1))           # row 1 (tunes), column 1 of the scan
 fig
 ```
+
+An [`OrbitView`](@ref) is drawn in 3-D axes: `plot!(Axis3(fig[1, 1]), v; panel = 2)`
+draws its second orbit.
 
 With Plotly, `Plot(x; layout...)` from PlotlyBase, or `plot(x)` from PlotlyJS,
 returns an interactive figure that shows values on hover. Keyword arguments set

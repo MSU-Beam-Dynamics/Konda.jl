@@ -989,3 +989,371 @@ function action_angle(ka::KoopmanAnalysis, orbit::AbstractMatrix; plane::Integer
     end
     return ActionAngle(Int(plane), keep .- first(axes(orbit, 1)), series)
 end
+
+# ---------------------------------------------------------------------------
+# Orbits in three dimensions
+
+# Shading of a phase-space coordinate, a deviation from the fixed point: blue
+# below zero and red above, through the gray of the linear reference at zero;
+# every step is dark enough to stay visible on a white background.
+const _COORDINATE_COLORS = ["#1f4e8c", "#5b86c2", "#898781", "#d27a5a", "#a3361f"]
+
+# starting points: one point or a collection of points
+_start_list(z::AbstractVector{<:Real}) = [collect(Float64, z)]
+_start_list(zs) = [collect(Float64, z) for z in zs]
+
+# the rows of an orbit before its first point that is not finite
+function _finite_head(o::Matrix{Float64})
+    k = findfirst(i -> !all(isfinite, view(o, i, :)), axes(o, 1))
+    return k === nothing ? o : o[1:k-1, :]
+end
+
+# numbers in labels, with a minus sign: "(0.1, 0, −0.05, 0)"
+_signed(s::AbstractString) = replace(s, '-' => '−')
+function _point_label(z::AbstractVector)
+    g(v) = (r = round(v; sigdigits=4); isinteger(r) && abs(r) < 1e15 ? string(Int(r)) : string(r))
+    return _signed("(" * join((g(v) for v in z), ", ") * ")")
+end
+
+# the orbits, cut at their first point that is not finite and at nturns turns
+function _orbit_rows(orbits, nturns)
+    orbs = [_finite_head(o) for o in _orbit_list(orbits)]
+    isempty(orbs) && throw(ArgumentError("no orbits"))
+    nv = size(first(orbs), 2)
+    all(o -> size(o, 2) == nv, orbs) ||
+        throw(DimensionMismatch("every orbit must have the same number of columns"))
+    all(o -> size(o, 1) >= 1, orbs) || throw(ArgumentError("an orbit does not start at a finite point"))
+    T = nturns === nothing ? maximum(o -> size(o, 1), orbs) - 1 : Int(nturns)
+    T >= 0 || throw(ArgumentError("nturns must not be negative"))
+    return [o[1:min(end, T + 1), :] for o in orbs], nv, T
+end
+
+"""
+    OrbitView
+
+Tracked orbits in three phase-space coordinates, with a fourth as colour, and
+the tunes of each orbit, computed by [`orbit_view`](@ref).
+
+Fields:
+
+- `coordinates`, the indices of the coordinates on the three axes, and
+  `color`, that of the coordinate shown as colour, in `(x₁, p₁, x₂, p₂, …)`;
+- `orbits`: one matrix per orbit, rows are turns, with every coordinate, up to
+  its first point that is not finite;
+- `lost`: whether each orbit was lost before `nturns` turns;
+- `nturns`: the turns tracked;
+- `tunes`: one row per orbit, the NAFF tunes of every degree of freedom over
+  the first half of the orbit, in `(-1/2, 1/2]`; `NaN` for a lost orbit and for
+  a degree of freedom at rest (its coordinates exactly zero all along);
+- `diffusion`: `log₁₀(|Δν| + 10⁻¹⁶)`, with `Δν` the change of the tunes from
+  the first half of the orbit to the second, as in [`FrequencyMap`](@ref);
+- `colorrange`: `(-m, m)`, with `m` the largest `|z[color]|` over the orbits
+  that were not lost and the starting points of those that were.
+
+`plot(v)` draws each orbit in its own 3-D axis, side by side, with its starting
+point, tunes and diffusion in the title and one colour bar for all.
+
+# Examples
+
+```julia-repl
+julia> F = henon_map_4d(0.282, 0.6135);
+
+julia> starts = [[0.1, 0.0, 0.1, 0.0], [0.037, 0.0, 0.19, 0.0], [0.4, 0.0, 0.4, 0.0]];
+
+julia> v = orbit_view(F, starts; bound=1.0)
+OrbitView(3 orbit(s) in (x₁, p₁, x₂) coloured by p₂, 4096 turns, 1 lost)
+
+julia> v.tunes                                      # NAFF over the first 2048 turns
+3×2 Matrix{Float64}:
+   0.283825   -0.386586
+   0.220931   -0.389535
+ NaN         NaN
+
+julia> v.diffusion
+3-element Vector{Float64}:
+ -10.85156251082929
+ -10.35419253527767
+ NaN
+
+julia> v.tunes[2, 1] - 2v.tunes[2, 2]               # the second orbit is locked to ν₁ − 2ν₂ = 1
+1.000000000010373
+
+julia> size(v.orbits[3], 1) - 1                     # the third leaves the bound after 44 turns
+44
+
+julia> plot(v);                                     # with CairoMakie or PlotlyJS loaded
+```
+"""
+struct OrbitView
+    coordinates::NTuple{3,Int}         # indices of the phase-space coordinates on the three axes
+    color::Int                         # index of the phase-space coordinate shown as colour
+    orbits::Vector{Matrix{Float64}}    # tracked orbits, every coordinate, up to the first non-finite point
+    lost::Vector{Bool}                 # lost before nturns turns
+    nturns::Int                        # turns tracked
+    tunes::Matrix{Float64}             # NAFF tunes over the first half, one row per orbit; NaN: lost or at rest
+    diffusion::Vector{Float64}         # log₁₀(|Δν| + 10⁻¹⁶) between the two halves; NaN if lost
+    colorrange::NTuple{2,Float64}      # (-m, m), m the largest |z[color]| over the orbits kept and lost starts
+end
+
+function Base.show(io::IO, v::OrbitView)
+    print(io, "OrbitView(", length(v.orbits), " orbit(s) in (",
+          join(_coordinate_name.(v.coordinates), ", "), ") coloured by ",
+          _coordinate_name(v.color), ", ", v.nturns, " turns, ", count(v.lost), " lost)")
+end
+
+"""
+    orbit_view(M, starts; nturns=4096, bound=Inf, coordinates=(1, 2, 3), color=nothing,
+               window=2) -> OrbitView
+    orbit_view(orbits; nturns=nothing, coordinates=(1, 2, 3), color=nothing, window=2)
+
+Orbits of a map with two or more degrees of freedom in three phase-space
+coordinates, with a fourth as colour, and the tunes of each orbit, ready for
+`plot`. A regular orbit of a 4-D map fills a torus, which shows as a
+surface; an orbit locked to a resonance fills a thinner tube, and a chaotic one
+a volume.
+
+The first form tracks the starting points `starts` (one point or a vector of
+points) for `nturns` turns with [`orbit`](@ref), stopping where an orbit leaves
+`bound` (by default where it overflows). The second takes tracked orbits (rows
+are turns), cuts each at its first point that is not finite and at `nturns`
+turns, and counts an orbit as lost when it is then shorter than `nturns + 1`
+rows; by default `nturns` is the length of the longest orbit.
+
+`coordinates` are the indices of the coordinates on the three axes in
+`(x₁, p₁, x₂, p₂, …)`, and `color` is that of the coordinate shown as colour,
+by default the first one not on an axis: `p₂` for the default axes
+`(x₁, p₁, x₂)`.
+
+A lost orbit runs off on its last turns, and with the default `bound` those
+turns fill its panel: a `bound` around the stable region (`bound = 1.0` for the
+4-D Hénon map near the origin) keeps the panel on the escape.
+
+For every orbit that was not lost, the tunes of all degrees of freedom come
+from NAFF on the first half of the orbit and again on the second half, as in
+[`frequency_map`](@ref), which gives the same tunes and diffusion for the same
+even `nturns`. A degree of freedom whose coordinates stay exactly zero has no
+tune (`NaN`) and is left out of the diffusion. `window` is the NAFF window.
+"""
+function orbit_view(M, starts; nturns::Integer=4096, bound::Real=Inf, kwargs...)
+    nturns >= 0 || throw(ArgumentError("nturns must not be negative"))
+    zs = _start_list(starts)
+    isempty(zs) && throw(ArgumentError("no starting points"))
+    return orbit_view([orbit(M, z, nturns; bound=bound) for z in zs]; nturns=nturns, kwargs...)
+end
+
+function orbit_view(orbits; nturns=nothing, coordinates=(1, 2, 3), color=nothing,
+                    window::Integer=2)
+    orbs, nv, T = _orbit_rows(orbits, nturns)
+    (iseven(nv) && nv >= 4) || throw(ArgumentError(
+        "an orbit view needs two or more degrees of freedom (4 or more coordinates), got $nv"))
+    cs = Tuple(Int.(coordinates))
+    (length(cs) == 3 && allunique(cs) && all(c -> 1 <= c <= nv, cs)) ||
+        throw(ArgumentError("coordinates must be three different indices in 1:$nv"))
+    col = color === nothing ? first(c for c in 1:nv if !(c in cs)) : Int(color)
+    1 <= col <= nv || throw(ArgumentError("color must be an index in 1:$nv"))
+    N = nv ÷ 2
+    lost = [size(o, 1) < T + 1 for o in orbs]
+    tunes = fill(NaN, length(orbs), N)
+    diffusion = fill(NaN, length(orbs))
+    for (i, o) in enumerate(orbs)
+        h = size(o, 1) ÷ 2
+        (lost[i] || h < 16) && continue
+        js = [j for j in 1:N if any(!iszero, view(o, :, 2j-1:2j))]
+        isempty(js) && continue
+        a = tune_naff(view(o, 1:h, :), js; window=window)
+        b = tune_naff(view(o, h+1:2h, :), js; window=window)
+        tunes[i, js] = a
+        diffusion[i] = log10(norm(tune_difference(a, b)) + 1e-16)
+    end
+    # a lost orbit runs off on its last turns: only its start counts for the colours
+    m = maximum(maximum(abs, view(o, lost[i] ? (1:1) : (:), col)) for (i, o) in enumerate(orbs))
+    crange = m > 0 ? (-m, m) : (-1.0, 1.0)
+    return OrbitView(cs, col, orbs, lost, T, tunes, diffusion, crange)
+end
+
+# title of the panel of orbit i: its start, then its tunes and diffusion, or its loss
+function _orbit_title(v::OrbitView, i::Integer)
+    o = v.orbits[i]
+    head = "start " * _point_label(view(o, 1, :))
+    if v.lost[i]
+        n = size(o, 1) - 1
+        return head * "\nlost after " * string(n) * (n == 1 ? " turn" : " turns")
+    end
+    ν = view(v.tunes, i, :)
+    all(isnan, ν) && return head
+    t(x) = isnan(x) ? "–" : string(round(x; digits=6))
+    return head * "\n" * _signed("ν = (" * join(t.(ν), ", ") * "), log₁₀ |Δν| = " *
+                                 string(round(v.diffusion[i]; digits=1)))
+end
+
+# ---------------------------------------------------------------------------
+# Poincaré sections
+
+"""
+    PoincareSection
+
+The points of tracked orbits on a surface of section, computed by
+[`poincare_section`](@ref): the turns at which every degree of freedom `k`
+other than `plane` is close to `pₖ = 0` with `xₖ > 0`, for the plane
+`(xⱼ, pⱼ)` of degree of freedom `j = plane`.
+
+Fields: `plane`; `width`, the half-width of each slab `|pₖ| ≤ width ⋅ max |pₖ|`,
+relative to the largest `|pₖ|` on the orbit; `points`, one matrix per orbit
+with its points on the section, every coordinate, one point per row; `turns`,
+the turn number of each point; `scale`, the largest `|pₖ|` on each orbit (row)
+for each degree of freedom `k` (column); `tracked`, the turns each orbit was
+tracked, fewer than `nturns` for a lost orbit; `nturns`.
+
+`plot(s)` draws the points in the plane `(xⱼ, pⱼ)`.
+
+# Examples
+
+```julia-repl
+julia> F = henon_map_4d(0.282, 0.6135);
+
+julia> s = poincare_section(F, [[0.1, 0.0, 0.1, 0.0], [0.2, 0.0, 0.2, 0.0]])
+PoincareSection(plane 1, 2 orbit(s), 1263 point(s) on p₂ = 0, x₂ > 0, width 0.01)
+
+julia> size.(s.points, 1)                           # of 100001 turns each
+2-element Vector{Int64}:
+ 362
+ 401
+
+julia> s.turns[1][1:4]                              # the start is on the section
+4-element Vector{Int64}:
+    0
+  150
+ 1270
+ 1296
+
+julia> s.points[1][2:3, :]                          # (x₁, p₁, x₂, p₂)
+2×4 Matrix{Float64}:
+ -0.0656274   0.0356066  0.12712    0.000199058
+ -0.0726117  -0.0300145  0.126581  -0.00114479
+
+julia> plot(s);                                     # with CairoMakie or PlotlyJS loaded
+```
+"""
+struct PoincareSection
+    plane::Int                         # degree of freedom j whose plane (xⱼ, pⱼ) is shown
+    width::Float64                     # half-width of each slab |pₖ| ≤ width ⋅ max |pₖ|, relative
+    points::Vector{Matrix{Float64}}    # points on the section, every coordinate, one per row; one matrix per orbit
+    turns::Vector{Vector{Int}}         # turn number of each point
+    scale::Matrix{Float64}             # largest |pₖ| on each orbit (row) for each degree of freedom k (column)
+    tracked::Vector{Int}               # turns each orbit was tracked; fewer than nturns: lost
+    nturns::Int                        # turns requested
+end
+
+function Base.show(io::IO, s::PoincareSection)
+    print(io, "PoincareSection(plane ", s.plane, ", ", length(s.points), " orbit(s), ",
+          sum(o -> size(o, 1), s.points; init=0), " point(s) on ", _section_label(s),
+          ", width ", s.width, ")")
+end
+
+# the degrees of freedom held on the section: every one but the plane shown
+_section_dofs(N::Integer, plane::Integer) = [k for k in 1:N if k != plane]
+
+# "p₂ = 0, x₂ > 0"; with three degrees of freedom "p₂ = p₃ = 0, x₂, x₃ > 0"
+function _section_label(s::PoincareSection)
+    ks = _section_dofs(size(s.scale, 2), s.plane)
+    return join(("p" * _subscript(k) for k in ks), " = ") * " = 0, " *
+           join(("x" * _subscript(k) for k in ks), ", ") * " > 0"
+end
+
+# whether the point x is on the section: |pₖ| ≤ tol[k] and xₖ > 0 for every k in ks
+_on_section(x, ks, tol) = all(abs(x[2k]) <= tol[k] && x[2k-1] > 0 for k in ks)
+
+function _section_checks(nv, plane, width)
+    (iseven(nv) && nv >= 4) || throw(ArgumentError(
+        "a Poincaré section needs two or more degrees of freedom (4 or more coordinates), got $nv"))
+    1 <= plane <= nv ÷ 2 || throw(ArgumentError("plane must be between 1 and $(nv ÷ 2)"))
+    0 < width < 1 || throw(ArgumentError("width must be between 0 and 1"))
+    return nothing
+end
+
+_point_matrix(rows, nv) = isempty(rows) ? zeros(0, nv) : permutedims(reduce(hcat, rows))
+
+"""
+    poincare_section(M, starts; nturns=100000, bound=Inf, plane=1, width=0.01) -> PoincareSection
+    poincare_section(orbits; plane=1, width=0.01, nturns=nothing)
+
+The surface of section of a map with two or more degrees of freedom: the turns
+of each orbit at which every degree of freedom `k` other than `j = plane` is at
+`pₖ = 0` with `xₖ > 0`, within a slab `|pₖ| ≤ width ⋅ max |pₖ|` of relative
+half-width `width`, shown in the plane `(xⱼ, pⱼ)`. On a torus, these turns fix
+all its angles but one, so the points of a regular orbit fill a closed curve
+(or several), and those of a chaotic orbit scatter over an area.
+
+The first form tracks the starting points `starts` (one point or a vector of
+points) for `nturns` turns, stopping where an orbit leaves `bound` (by default
+where it overflows). It does not store the orbits: it tracks each one twice,
+first for the largest `|pₖ|` and then for the points, and so runs to millions
+of turns in little memory. It gives the same points as the second form on the
+orbits `orbit(M, z, nturns; bound)`. The second form takes tracked orbits (rows
+are turns), cut at their first point that is not finite and at `nturns`.
+
+Each slab keeps a fraction of the turns of the order of `width/π`: with two
+degrees of freedom and the default `width = 0.01`, a few turns in a thousand;
+with three, two slabs, about one in 10⁵. The points lie within about `width` (relative) of the
+exact section: narrow the slab and track longer for a sharper curve. A degree
+of freedom at rest (`xₖ = pₖ = 0` all along) leaves no point on the section.
+"""
+function poincare_section(M, starts; nturns::Integer=100_000, bound::Real=Inf,
+                          plane::Integer=1, width::Real=0.01)
+    nturns >= 0 || throw(ArgumentError("nturns must not be negative"))
+    zs = _start_list(starts)
+    isempty(zs) && throw(ArgumentError("no starting points"))
+    nv = length(first(zs))
+    all(z -> length(z) == nv, zs) ||
+        throw(DimensionMismatch("the starting points need the same number of coordinates"))
+    _section_checks(nv, plane, width)
+    all(z -> all(isfinite, z), zs) || throw(ArgumentError("the starting points must be finite"))
+    N = nv ÷ 2
+    ks = _section_dofs(N, plane)
+    points, turns = Matrix{Float64}[], Vector{Int}[]
+    scale, tracked = zeros(length(zs), N), zeros(Int, length(zs))
+    for (i, z0) in enumerate(zs)
+        # first pass: how long the orbit stays, and the largest |pₖ| on it
+        s = [abs(z0[2k]) for k in 1:N]
+        x, n = z0, 0
+        while n < nturns
+            x = M(x)
+            (all(isfinite, x) && maximum(abs, x) <= bound) || break
+            n += 1
+            for k in 1:N
+                s[k] = max(s[k], abs(x[2k]))
+            end
+        end
+        # second pass: the points on the section
+        tol = width .* s
+        rows, ts = Vector{Float64}[], Int[]
+        x = z0
+        _on_section(x, ks, tol) && (push!(rows, collect(Float64, x)); push!(ts, 0))
+        for t in 1:n
+            x = M(x)
+            _on_section(x, ks, tol) && (push!(rows, collect(Float64, x)); push!(ts, t))
+        end
+        push!(points, _point_matrix(rows, nv))
+        push!(turns, ts)
+        scale[i, :] = s
+        tracked[i] = n
+    end
+    return PoincareSection(Int(plane), Float64(width), points, turns, scale, tracked, Int(nturns))
+end
+
+function poincare_section(orbits; plane::Integer=1, width::Real=0.01, nturns=nothing)
+    orbs, nv, T = _orbit_rows(orbits, nturns)
+    _section_checks(nv, plane, width)
+    N = nv ÷ 2
+    ks = _section_dofs(N, plane)
+    scale = [maximum(abs, view(o, :, 2k)) for o in orbs, k in 1:N]
+    points, turns = Matrix{Float64}[], Vector{Int}[]
+    for (i, o) in enumerate(orbs)
+        tol = width .* view(scale, i, :)
+        keep = [r for r in axes(o, 1) if _on_section(view(o, r, :), ks, tol)]
+        push!(points, o[keep, :])
+        push!(turns, keep .- 1)
+    end
+    return PoincareSection(Int(plane), Float64(width), points, turns, scale,
+                           [size(o, 1) - 1 for o in orbs], T)
+end

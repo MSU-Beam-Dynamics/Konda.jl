@@ -10,7 +10,7 @@ module KondaPlotlyBaseExt
 
 using Konda
 using Konda: AmplitudeScan, PhasePortrait, TuneDiagram, WorkingPointDiagram, ActionAngle,
-             FrequencyMap, _coordinate_name, _method_color, _method_label, _order_style, _subscript, _amplitude_label,
+             FrequencyMap, OrbitView, PoincareSection, _coordinate_name, _method_color, _method_label, _order_style, _subscript, _amplitude_label,
              _draw_order, _series_markersize, _resonance_label, _near_label
 using PlotlyBase
 using PlotlyBase: Plot, Layout, GenericTrace, attr
@@ -443,6 +443,78 @@ function PlotlyBase.Plot(aa::ActionAngle; kwargs...)
                     yaxis=attr(title=attr(text="J$j / ⟨J$j⟩ − 1"), exponentformat="power"),
                     hovermode="closest",
                     legend=attr(orientation="h", x=0.5, xanchor="center", y=-0.15, yanchor="top"))
+    return _finish(traces, layout; kwargs...)
+end
+
+# the shading of a coordinate in the Makie figures as a Plotly colour scale
+const _COORDINATE_SCALE = [[(i - 1) / (length(Konda._COORDINATE_COLORS) - 1), c]
+                           for (i, c) in enumerate(Konda._COORDINATE_COLORS)]
+
+"""
+    Plot(v::OrbitView; layout...)
+
+Each orbit in its own 3-D scene, side by side, in three phase-space
+coordinates and coloured by a fourth on one scale; the starting point, tunes
+and diffusion of each orbit above its scene. Drag to rotate; hover gives the
+four coordinates and the turn.
+"""
+function PlotlyBase.Plot(v::OrbitView; kwargs...)
+    n = length(v.orbits)
+    a, b, c = v.coordinates
+    names = _coordinate_name.((a, b, c, v.color))
+    gap = 0.04
+    w = (1 - gap * (n - 1)) / n
+    traces = GenericTrace[]
+    layout = Layout(showlegend=false)
+    annotations = Any[]
+    for (i, o) in enumerate(v.orbits)
+        scene = "scene" * _axname(i)
+        dom = [(i - 1) * (w + gap), (i - 1) * (w + gap) + w]
+        # the camera a little farther and lower than Plotly's default, near the Makie view,
+        # so that the axis labels stay inside the scene
+        layout[Symbol(scene)] = attr(domain=attr(x=dom, y=[0, 0.86]), aspectmode="cube",
+                                     camera=attr(eye=attr(x=1.6, y=1.6, z=0.95)),
+                                     xaxis=attr(title=attr(text=names[1])),
+                                     yaxis=attr(title=attr(text=names[2])),
+                                     zaxis=attr(title=attr(text=names[3])))
+        push!(traces, scatter3d(x=o[:, a], y=o[:, b], z=o[:, c], mode="markers", scene=scene,
+                                name="orbit $i", customdata=[[x, t] for (t, x) in
+                                                             zip(0:size(o, 1)-1, o[:, v.color])],
+                                marker=attr(size=2, color=o[:, v.color],
+                                            colorscale=_COORDINATE_SCALE, cmin=v.colorrange[1],
+                                            cmax=v.colorrange[2], showscale=i == n,
+                                            colorbar=attr(title=attr(text=names[4], side="right"))),
+                                hovertemplate="$(names[1]) = %{x:.5g}<br>$(names[2]) = %{y:.5g}<br>" *
+                                              "$(names[3]) = %{z:.5g}<br>$(names[4]) = %{customdata[0]:.5g}" *
+                                              "<br>turn %{customdata[1]}<extra>orbit $i</extra>"))
+        push!(annotations, attr(text=replace(Konda._orbit_title(v, i), "\n" => "<br>"),
+                                xref="paper", yref="paper", x=dom[1] + w / 2, y=1.0,
+                                xanchor="center", yanchor="top", showarrow=false))
+    end
+    layout[:annotations] = annotations
+    return _finish(traces, layout; kwargs...)
+end
+
+"""
+    Plot(s::PoincareSection; layout...)
+
+The points of the orbits on the surface of section, in the plane of the degree
+of freedom shown. Hover gives the orbit and the turn of each point.
+"""
+function PlotlyBase.Plot(s::PoincareSection; kwargs...)
+    j = _subscript(s.plane)
+    pts = reduce(vcat, s.points)
+    custom = [[i, t] for (i, ts) in enumerate(s.turns) for t in ts]
+    # WebGL only when SVG would be slow: it is missing in some browsers and exports
+    kind = size(pts, 1) > 20_000 ? "scattergl" : "scatter"
+    traces = GenericTrace[GenericTrace(kind; x=pts[:, 2s.plane-1], y=pts[:, 2s.plane],
+                                       mode="markers", name="section", customdata=custom,
+                                       marker=_markers(_method_color(:tracking); size=3),
+                                       hovertemplate="x$j = %{x:.5g}<br>p$j = %{y:.5g}<br>" *
+                                                     "orbit %{customdata[0]}, turn %{customdata[1]}" *
+                                                     "<extra></extra>")]
+    layout = Layout(xaxis=attr(title=attr(text="x$j")), yaxis=attr(title=attr(text="p$j")),
+                    title=attr(text="section " * Konda._section_label(s)), hovermode="closest")
     return _finish(traces, layout; kwargs...)
 end
 

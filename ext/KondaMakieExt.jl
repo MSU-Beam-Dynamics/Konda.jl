@@ -11,12 +11,15 @@ module KondaMakieExt
 
 using Konda
 using Konda: AmplitudeScan, PhasePortrait, TuneDiagram, WorkingPointDiagram, ActionAngle,
-             FrequencyMap, _method_color, _method_label, _subscript, _coordinate_name
+             FrequencyMap, OrbitView, PoincareSection, _method_color, _method_label, _subscript,
+             _coordinate_name
 using Makie
 const S = Makie.SpecApi
 
-const KondaPlot = Union{AmplitudeScan,PhasePortrait,TuneDiagram,WorkingPointDiagram,ActionAngle,
-                        FrequencyMap}
+# results drawn in 2-D axes, and all of them
+const KondaPlot2D = Union{AmplitudeScan,PhasePortrait,TuneDiagram,WorkingPointDiagram,ActionAngle,
+                          FrequencyMap,PoincareSection}
+const KondaPlot = Union{KondaPlot2D,OrbitView}
 
 # One axis of a figure: its attributes and the plots in it. For example
 #
@@ -25,7 +28,9 @@ const KondaPlot = Union{AmplitudeScan,PhasePortrait,TuneDiagram,WorkingPointDiag
 struct Panel
     axis::Dict{Symbol,Any}             # Axis attributes: labels, scales, limits, ticks
     plots::Vector{Makie.PlotSpec}      # plots drawn in this axis
+    axis3::Bool                        # an Axis3 (3-D) rather than an Axis
 end
+Panel(axis, plots) = Panel(axis, plots, false)
 
 # A whole figure: panels on a grid, legend entries, an optional colour bar.
 # Each `_layout(result)` returns one, and `_gridspec` turns it into the
@@ -346,12 +351,42 @@ function _layout(fm::FrequencyMap)
     return FigureLayout(reshape(panels, 1, :), legend, :bottom, colorbar, false)
 end
 
+# Each orbit in its own 3-D axis, side by side, coloured by the fourth
+# coordinate on one scale, with one colour bar for all.
+function _layout(v::OrbitView)
+    cmap = Makie.cgrad(Makie.to_color.(Konda._COORDINATE_COLORS))
+    a, b, c = v.coordinates
+    panels = Matrix{Panel}(undef, 1, length(v.orbits))
+    sc = nothing
+    for (i, o) in enumerate(v.orbits)
+        sc = S.Scatter(o[:, a], o[:, b], o[:, c]; color=o[:, v.color], colormap=cmap,
+                       colorrange=v.colorrange, markersize=3, strokewidth=0)
+        ax = Dict{Symbol,Any}(:xlabel => _coordinate_name(a), :ylabel => _coordinate_name(b),
+                              :zlabel => _coordinate_name(c), :title => Konda._orbit_title(v, i),
+                              :aspect => (1, 1, 1), :protrusions => (60, 20, 30, 40))  # room for the labels
+        panels[1, i] = Panel(ax, Makie.PlotSpec[sc], true)
+    end
+    colorbar = S.Colorbar(sc; label=_coordinate_name(v.color))
+    return FigureLayout(panels, Tuple{Any,String}[], :bottom, colorbar, false)
+end
+
+function _layout(s::PoincareSection)
+    j = s.plane
+    pts = reduce(vcat, s.points)
+    plots = Makie.PlotSpec[S.Scatter(pts[:, 2j-1], pts[:, 2j]; color=_color(:tracking),
+                                     markersize=3, strokewidth=0)]
+    ax = Dict{Symbol,Any}(:xlabel => "x" * _subscript(j), :ylabel => "p" * _subscript(j),
+                          :title => "section " * Konda._section_label(s))
+    return FigureLayout(reshape([Panel(ax, plots)], 1, 1), Tuple{Any,String}[], :bottom, nothing,
+                        false)
+end
+
 # ---------------------------------------------------------------------------
 # Assembly
 
 function _gridspec(L::FigureLayout)
     nr, nc = size(L.panels)
-    axes = [S.Axis(; plots=p.plots, pairs(p.axis)...) for p in L.panels]
+    axes = [(p.axis3 ? S.Axis3 : S.Axis)(; plots=p.plots, pairs(p.axis)...) for p in L.panels]
     content = Pair[(i, j) => axes[i, j] for j in 1:nc for i in 1:nr]
     ncol = nc
     if L.colorbar !== nothing
@@ -381,9 +416,11 @@ Makie.convert_arguments(::Type{<:Makie.AbstractPlot}, x::KondaPlot) = _gridspec(
 
 """
     plot!(ax::Makie.Axis, x; panel=1)
+    plot!(ax::Makie.Axis3, v::OrbitView; panel=1)
 
 Draw one panel of a Konda result into an existing axis: the only panel of a
-`PhasePortrait`, `TuneDiagram` or `ActionAngle`; for a `WorkingPointDiagram`,
+`PhasePortrait`, `TuneDiagram`, `ActionAngle` or `PoincareSection`; for an
+`OrbitView`, orbit number `panel`, into an `Axis3`; for a `WorkingPointDiagram`,
 `panel = 1` for the whole window and `panel = 2` for the zoom on the working
 point; for a `FrequencyMap`, `panel = 1` for the diffusion over the starting
 grid and `panel = 2` for the tunes (the only panel when the points are no
@@ -393,7 +430,7 @@ column per degree of freedom).
 Axis labels are set when the axis has none, and the log scale of the
 fluctuation panel when the axis is still linear.
 """
-function Makie.plot!(ax::Makie.Axis, x::KondaPlot; panel=1)
+function Makie.plot!(ax::Makie.Axis, x::KondaPlot2D; panel=1)
     p = _layout(x).panels[panel...]
     for k in (:xlabel, :ylabel)
         haskey(p.axis, k) && isempty(Makie.to_value(getproperty(ax, k))) &&
@@ -406,5 +443,17 @@ function Makie.plot!(ax::Makie.Axis, x::KondaPlot; panel=1)
     end
     return plot!(ax, p.plots)
 end
+
+function Makie.plot!(ax::Makie.Axis3, v::OrbitView; panel=1)
+    p = _layout(v).panels[panel]
+    # Axis3 labels its axes "x", "y", "z" until told otherwise
+    for (k, default) in ((:xlabel, "x"), (:ylabel, "y"), (:zlabel, "z"))
+        Makie.to_value(getproperty(ax, k)) == default && setproperty!(ax, k, p.axis[k])
+    end
+    return plot!(ax, p.plots)
+end
+
+Makie.plot!(::Makie.Axis, ::OrbitView; panel=1) =
+    throw(ArgumentError("an OrbitView is drawn in three dimensions: pass an Axis3"))
 
 end # module

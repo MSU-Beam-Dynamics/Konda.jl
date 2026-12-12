@@ -21,6 +21,18 @@ size(orb)
 
 A particle that leaves the finite numbers produces `NaN` rows; the plotting
 functions drop them, and [`amplitude_scan`](@ref) reports the point as lost.
+With `bound`, tracking stops instead at the first turn whose point has a
+coordinate beyond it (or is not finite), the test of [`survives`](@ref), and
+the matrix holds only the turns before the loss:
+
+```@example track
+size(orbit(f, [0.7, 0.0], 1000; bound = 1.0))
+```
+
+The particle from ``x = 0.7`` leaves ``|x|, |p| \le 1`` after 18 turns.
+[`orbit_view`](@ref) and [`poincare_section`](@ref) (see
+[Plotting](@ref)) show the orbits of maps with two or more degrees of freedom
+in three dimensions and on a surface of section.
 
 ## Survival and dynamic aperture
 

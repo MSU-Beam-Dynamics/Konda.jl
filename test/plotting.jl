@@ -18,6 +18,12 @@ const PLOT_TD = tune_diagram(PLOT_KA4; footprint=PLOT_SCANS4, methods=(:koopman,
 # an analysis of order N meets the resonances up to order N + 1
 const PLOT_WPD = working_point_diagram(PLOT_KA4; max_order=6)
 const PLOT_WPD1 = working_point_diagram(PLOT_KA; max_order=6)
+# a torus and a lost orbit of the 4-D Hénon map, in 3-D and on a section
+const PLOT_G4 = henon_map_4d(0.282, 0.6135)
+const PLOT_OV = orbit_view(PLOT_G4, [[0.1, 0.0, 0.1, 0.0], [0.4, 0.0, 0.4, 0.0]]; nturns=1024,
+                           bound=1.0)
+const PLOT_PS = poincare_section(PLOT_G4, [[0.1, 0.0, 0.1, 0.0], [0.2, 0.0, 0.2, 0.0]];
+                                 nturns=20_000)
 
 @testset "plot data" begin
     s = PLOT_SCAN
@@ -149,6 +155,95 @@ const PLOT_WPD1 = working_point_diagram(PLOT_KA; max_order=6)
     @test dev(:koopman) < 1e-3 * dev(:linear)
     @test all(abs(sum(x.deviation)) < 1e-9 * length(x.deviation) for x in aa.series)
     @test length(action_angle(PLOT_KA, PLOT_ORBITS[1]; linear=false).series) == 1
+end
+
+@testset "orbit views and Poincaré sections" begin
+    G = PLOT_G4
+    starts = [[0.1, 0.0, 0.1, 0.0], [0.037, 0.0, 0.19, 0.0], [0.4, 0.0, 0.4, 0.0]]
+    v = orbit_view(G, starts; nturns=1024, bound=1.0)
+    @test v.coordinates == (1, 2, 3) && v.color == 4 && v.nturns == 1024
+    @test v.lost == [false, false, true]
+    @test v.orbits[1] == orbit(G, starts[1], 1024) && size(v.orbits[1]) == (1025, 4)
+    n3 = size(v.orbits[3], 1) - 1
+    @test n3 < 1024 && v.orbits[3] == orbit(G, starts[3], 1024; bound=1.0)
+    # the tunes and diffusion of frequency_map, from the same halves of the orbits
+    fm = frequency_map(G, starts; nturns=1024, bound=1.0)
+    @test v.tunes[1:2, :] == fm.tunes[1:2, :] && v.diffusion[1:2] == fm.diffusion[1:2]
+    @test all(isnan, v.tunes[3, :]) && isnan(v.diffusion[3]) && isnan(fm.diffusion[3])
+    @test v.diffusion[1] < -8                                   # a torus
+    # a degree of freedom at rest has no tune and no part in the diffusion
+    o1 = orbit(G, [0.1, 0.0, 0.0, 0.0], 1024)
+    a, b = tune_naff(o1[1:512, :], 1), tune_naff(o1[513:1024, :], 1)
+    w = orbit_view(G, [0.1, 0.0, 0.0, 0.0]; nturns=1024)
+    @test w.tunes[1, 1] == a && isnan(w.tunes[1, 2])
+    @test w.diffusion[1] ≈ log10(abs(tune_difference(a, b)) + 1e-16)
+    # the colours: p₂ on one symmetric scale, set by the orbits kept and the lost start
+    m = max(maximum(abs, v.orbits[1][:, 4]), maximum(abs, v.orbits[2][:, 4]), abs(starts[3][4]))
+    @test v.colorrange == (-m, m)
+    # without a bound a lost orbit runs off, but not into the colour scale
+    vinf = orbit_view(G, starts[[1, 3]]; nturns=1024)
+    @test vinf.lost == [false, true] && maximum(abs, vinf.orbits[2]) > 1e100
+    @test all(isfinite, vinf.orbits[2]) && vinf.colorrange == (-1, 1) .* maximum(abs, v.orbits[1][:, 4])
+    # from tracked orbits: cut at nturns; a shorter orbit counts as lost
+    @test orbit_view(orbit(G, starts[1], 2048); nturns=1024).tunes == v.tunes[1:1, :]
+    u = orbit_view([orbit(G, starts[1], 1024), orbit(G, starts[2], 600)])
+    @test u.nturns == 1024 && u.lost == [false, true] && u.tunes[1, :] == v.tunes[1, :]
+    @test orbit_view(vcat(orbit(G, starts[1], 99), fill(NaN, 3, 4))).orbits[1] == orbit(G, starts[1], 99)
+    # axes and colour
+    @test orbit_view(G, starts[1]; nturns=64, coordinates=(1, 3, 4)).color == 2
+    @test orbit_view(G, starts[1]; nturns=64, coordinates=(2, 4, 1), color=3).color == 3
+    @test_throws ArgumentError orbit_view(G, starts[1]; coordinates=(1, 1, 3))
+    @test_throws ArgumentError orbit_view(G, starts[1]; coordinates=(1, 2, 5))
+    @test_throws ArgumentError orbit_view(G, starts[1]; color=0)
+    @test_throws ArgumentError orbit_view(PLOT_F, [0.1, 0.0])          # one degree of freedom
+    @test_throws ArgumentError orbit_view(Matrix{Float64}[])
+    @test sprint(show, v) == "OrbitView(3 orbit(s) in (x₁, p₁, x₂) coloured by p₂, 1024 turns, 1 lost)"
+    @test Konda._orbit_title(v, 3) == "start (0.4, 0, 0.4, 0)\nlost after $n3 turns"
+    @test startswith(Konda._orbit_title(v, 1), "start (0.1, 0, 0.1, 0)\nν = (0.28")
+    @test occursin("ν = (0.", Konda._orbit_title(w, 1)) && occursin(", –), log₁₀", Konda._orbit_title(w, 1))
+
+    # sections: tracking without storing gives the points of the stored orbits
+    ps = poincare_section(G, starts; nturns=20_000, bound=1.0)
+    po = poincare_section([orbit(G, z, 20_000; bound=1.0) for z in starts]; nturns=20_000)
+    @test ps.points == po.points && ps.turns == po.turns && ps.scale == po.scale
+    @test ps.tracked == po.tracked == [20_000, 20_000, n3] && ps.nturns == po.nturns == 20_000
+    # the points are the turns in the slab |p₂| ≤ 0.01 max |p₂| with x₂ > 0, and only those
+    for (i, z) in enumerate(starts)
+        o = orbit(G, z, 20_000; bound=1.0)
+        @test ps.scale[i, :] == vec(maximum(abs, o[:, [2, 4]]; dims=1))
+        on = [k - 1 for k in axes(o, 1) if abs(o[k, 4]) <= 0.01 * ps.scale[i, 2] && o[k, 3] > 0]
+        @test ps.turns[i] == on && ps.points[i] == o[on .+ 1, :]
+    end
+    @test ps.turns[1][1] == 0                                    # the start (p₂ = 0, x₂ > 0)
+    @test 40 < length(ps.turns[1]) < 120                         # of the order of 20000 ⋅ 0.01/π
+    # the 4-D McMillan map is integrable: on p₂ = 0 the angular momentum
+    # K₂ = x₁p₂ − x₂p₁ gives x₂ = −K₂/p₁, and the section is the curve K₁ = c₁ of
+    # (x₁, p₁); the points approach it in proportion to the width of the slab
+    K1, K2 = mcmillan_invariants_4d(1.6, 1.0)
+    z0 = [0.4, 0.0, 0.0, 0.3]
+    c1, c2 = K1(z0), K2(z0)
+    distance(wd) = maximum(abs(K1([z[1], z[2], -c2 / z[2], 0.0]) / c1 - 1)
+                           for z in eachrow(poincare_section(mcmillan_map_4d(1.6, 1.0), z0;
+                                                             nturns=100_000, width=wd).points[1]))
+    d2, d3 = distance(1e-2), distance(1e-3)
+    @test d2 < 2.5e-2 && d3 < 2.5e-3 && d3 < 0.2d2
+    # three degrees of freedom: two slabs; any plane
+    s, c = sin.(2π .* (0.21, 0.32, 0.43)), cos.(2π .* (0.21, 0.32, 0.43))
+    R6 = z -> [c[1] * z[1] + s[1] * z[2], -s[1] * z[1] + c[1] * z[2], c[2] * z[3] + s[2] * z[4],
+               -s[2] * z[3] + c[2] * z[4], c[3] * z[5] + s[3] * z[6], -s[3] * z[5] + c[3] * z[6]]
+    p6 = poincare_section(R6, [0.1, 0.0, 0.2, 0.0, 0.3, 0.0]; nturns=10^6, plane=2, width=0.02)
+    @test Konda._section_label(p6) == "p₁ = p₃ = 0, x₁, x₃ > 0"
+    P = p6.points[1]
+    @test size(P, 1) > 10 && all(abs.(P[:, [2, 6]]) .<= 0.02 .* p6.scale[1, [1, 3]]')
+    @test all(P[:, [1, 5]] .> 0)
+    @test all(r -> hypot(r[3], r[4]) ≈ 0.2, eachrow(P))         # the circle of the rotation
+    @test sprint(show, PLOT_PS) == "PoincareSection(plane 1, 2 orbit(s), " *
+                                   "$(sum(length, PLOT_PS.turns)) point(s) on p₂ = 0, x₂ > 0, width 0.01)"
+    @test isempty(poincare_section(G, [0.1, 0.0, 0.0, 0.0]; nturns=1000).turns[1])  # at rest
+    @test_throws ArgumentError poincare_section(G, starts[1]; width=0)
+    @test_throws ArgumentError poincare_section(G, starts[1]; plane=3)
+    @test_throws ArgumentError poincare_section(PLOT_F, [0.1, 0.0])
+    @test_throws ArgumentError poincare_section(G, [NaN, 0.0, 0.1, 0.0])
 end
 
 if Base.find_package("Makie") !== nothing

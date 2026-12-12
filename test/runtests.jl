@@ -350,6 +350,23 @@ end
     @test !survives(f, [0.7, 0.0], 10^4; bound=5.0)
     da = dynamic_aperture(f, [1, 0]; rmax=1.0, nturns=2000)
     @test survives(f, [da, 0.0], 2000) && !survives(f, [da + 1.0 / 120 / 2^14, 0.0], 2000)
+
+    # orbit with a bound: the turns before the loss, which survives then sees
+    for x in (0.3, 0.64, 0.66, 0.7), b in (1.0, 5.0, Inf)
+        o = orbit(f, [x, 0.0], 10^4; bound=b)
+        n = size(o, 1) - 1
+        @test survives(f, [x, 0.0], n; bound=b)
+        @test (n == 10^4) == survives(f, [x, 0.0], 10^4; bound=b)
+        n < 10^4 && @test !survives(f, [x, 0.0], n + 1; bound=b)
+        @test o == orbit(f, [x, 0.0], n)                 # the same turns as without a bound
+    end
+    @test size(orbit(f, [0.66, 0.0], 10^4; bound=1.0), 1) == 38
+    @test all(isfinite, orbit(f, [0.7, 0.0], 10^4; bound=Inf))
+    @test size(orbit(f, [0.7, 0.0], 100)) == (101, 2) && any(isnan, orbit(f, [0.7, 0.0], 100))
+    # the rotation leaves the box at the turn where max(|cos 2πνk|, |sin 2πνk|) is largest
+    kmax = argmax(k -> max(abs(cos(2π * ν * k)), abs(sin(2π * ν * k))), 1:nt)
+    @test size(orbit(R, [exact * (1 + 1e-9), 0], nt; bound=1.0), 1) == kmax
+    @test size(orbit(R, [exact * (1 - 1e-9), 0], nt; bound=1.0), 1) == nt + 1
 end
 
 @testset "tunes, frequency maps and Lyapunov exponents" begin

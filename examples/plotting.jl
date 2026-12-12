@@ -81,3 +81,16 @@ G = henon_map_4d(0.282, 0.6135)
 fm = frequency_map(G, [[x, 0.0, y, 0.0] for x in -0.45:0.02:0.45, y in 0.01:0.02:0.65];
                    nturns=1024, bound=5.0, survival=5000)
 save_figure("henon4d_frequency_map", fm; figure=(size=(800, 520),))
+
+# orbits in the coordinates (x₁, p₁, x₂), coloured by p₂, with their tunes: a
+# torus, a thinner torus locked to the resonance ν₁ − 2ν₂ = 1, and an orbit
+# that leaves |z| ≤ 1
+starts = [[0.1, 0.0, 0.1, 0.0], [0.037, 0.0, 0.19, 0.0], [0.4, 0.0, 0.4, 0.0]]
+save_figure("henon4d_orbits", orbit_view(G, starts; bound=1.0); figure=(size=(1300, 520),))
+
+# the surface of section p₂ = 0, x₂ > 0: a closed curve for each regular orbit,
+# a band for a chaotic one that survives
+save_figure("henon4d_section",
+            poincare_section(G, [starts[1], starts[2], [0.35, 0.0, 0.2, 0.0]]; nturns=200_000,
+                             bound=1.0);
+            figure=(size=(600, 520),))

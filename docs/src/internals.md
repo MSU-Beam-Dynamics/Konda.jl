@@ -22,7 +22,7 @@ Each file in `src/` depends only on the files above it:
 | `torus.jl` | [`InvariantTorus`](@ref) and its constructors; [`invariant_torus`](@ref), the Gauss–Newton collocation solver; [`torus_error`](@ref), [`torus_deviation`](@ref), [`transverse_growth`](@ref) |
 | `edmd.jl` | [`edmd_matrix`](@ref); [`fit_invariant`](@ref), the least-squares invariant |
 | `models.jl` | model maps and their invariants |
-| `plotdata.jl` | the plot-ready results, including [`frequency_map`](@ref), and the colours, labels and distance shading both plotting extensions share |
+| `plotdata.jl` | the plot-ready results, including [`frequency_map`](@ref), [`orbit_view`](@ref) and [`poincare_section`](@ref), and the colours, labels and shadings both plotting extensions share |
 
 The extensions in `ext/` load when their trigger package is loaded:
 

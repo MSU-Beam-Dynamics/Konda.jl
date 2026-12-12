@@ -4,7 +4,7 @@ using PlotlyBase
 
 @testset "PlotlyBase extension" begin
     results = (PLOT_SCAN, PLOT_SCANS4[1], PLOT_PP, PLOT_TD, PLOT_WPD, PLOT_WPD1, PLOT_AA,
-               phase_portrait(PLOT_KA, PLOT_ORBITS))
+               phase_portrait(PLOT_KA, PLOT_ORBITS), PLOT_OV, PLOT_PS)
     for x in results
         p = PlotlyBase.Plot(x)
         @test p isa PlotlyBase.Plot
@@ -56,6 +56,24 @@ using PlotlyBase
     p = PlotlyBase.Plot(PLOT_WPD1)
     @test any(t -> get(t, :fill, "") == "tozeroy", p.data)
     @test "1: 5ν₁ = 1, Δ = 0.075" in [string(t[:name]) for t in p.data if haskey(t, :name)]
+    # orbit view: a 3-D scene per orbit, one colour scale
+    p = PlotlyBase.Plot(PLOT_OV)
+    tr = filter(t -> t[:type] == "scatter3d", p.data)
+    @test length(tr) == 2 && [t[:scene] for t in tr] == ["scene", "scene2"]
+    @test [t[:marker][:showscale] for t in tr] == [false, true]
+    o = PLOT_OV.orbits[2]
+    @test (tr[2][:x], tr[2][:y], tr[2][:z]) == (o[:, 1], o[:, 2], o[:, 3])
+    @test tr[2][:marker][:color] == o[:, 4] && tr[2][:customdata][end] == [o[end, 4], size(o, 1) - 1]
+    @test all((t[:marker][:cmin], t[:marker][:cmax]) == PLOT_OV.colorrange for t in tr)
+    @test p.layout[:scene2][:aspectmode] == "cube" && p.layout[:scene][:zaxis][:title][:text] == "x₂"
+    @test [a[:text] for a in p.layout[:annotations]] ==
+          [replace(Konda._orbit_title(PLOT_OV, i), "\n" => "<br>") for i in 1:2]
+    # Poincaré section: every point, with its orbit and turn
+    p = PlotlyBase.Plot(PLOT_PS)
+    t = only(p.data)
+    @test t[:x] == reduce(vcat, PLOT_PS.points)[:, 1] && t[:y] == reduce(vcat, PLOT_PS.points)[:, 2]
+    @test t[:customdata][1] == [1, 0] && t[:customdata][end] == [2, PLOT_PS.turns[2][end]]
+    @test p.layout[:title][:text] == "section p₂ = 0, x₂ > 0"
     # layout keywords pass through
     @test PlotlyBase.Plot(PLOT_AA; title="orbit").layout[:title] == "orbit"
 end

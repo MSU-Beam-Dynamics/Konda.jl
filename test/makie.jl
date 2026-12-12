@@ -55,4 +55,28 @@ using Makie
     content = plot(PLOT_WPD1).figure.content
     @test count(c -> c isa Axis, content) == 1 && !any(c -> c isa Colorbar, content)
     @test only(filter(c -> c isa Axis, content)).ylabel[] == "Δ to the nearest resonance"
+    # orbit view: an Axis3 per orbit, one colour bar, no legend
+    content = plot(PLOT_OV).figure.content
+    axes3 = filter(c -> c isa Axis3, content)
+    @test length(axes3) == 2 && count(c -> c isa Colorbar, content) == 1
+    @test !any(c -> c isa Legend || c isa Axis, content)
+    @test [(ax.xlabel[], ax.ylabel[], ax.zlabel[]) for ax in axes3] == fill(("x₁", "p₁", "x₂"), 2)
+    @test [ax.title[] for ax in axes3] == [Konda._orbit_title(PLOT_OV, i) for i in 1:2]
+    @test only(filter(c -> c isa Colorbar, content)).label[] == "p₂"
+    @test all(ax -> !isempty(ax.scene.plots), axes3)
+    fig = Figure()
+    plot(fig[1, 2], PLOT_OV)
+    @test count(c -> c isa Axis3, fig.content) == 2
+    ax = Axis3(Figure()[1, 1])
+    plot!(ax, PLOT_OV; panel=2)
+    @test (ax.xlabel[], ax.zlabel[]) == ("x₁", "x₂") && !isempty(ax.scene.plots)
+    @test_throws ArgumentError plot!(Axis(Figure()[1, 1]), PLOT_OV)
+    # Poincaré section: one axis, the section in the title
+    content = plot(PLOT_PS).figure.content
+    ax = only(filter(c -> c isa Axis, content))
+    @test (ax.xlabel[], ax.ylabel[], ax.title[]) == ("x₁", "p₁", "section p₂ = 0, x₂ > 0")
+    @test !isempty(ax.scene.plots)
+    ax = Axis(Figure()[1, 1])
+    plot!(ax, PLOT_PS)
+    @test ax.ylabel[] == "p₁" && !isempty(ax.scene.plots)
 end

@@ -72,7 +72,7 @@ plot(working_point_diagram(ka; max_order = 10))     # distance of the working po
 | [Invariant tori](https://msu-beam-dynamics.github.io/Konda.jl/dev/guide/tori/) | `InvariantTorus`, `invariant_torus`, `torus_error`, `transverse_growth` |
 | [Tracking, NAFF and EDMD](https://msu-beam-dynamics.github.io/Konda.jl/dev/guide/tracking/) | `orbit`, `tune_naff`, `dynamic_aperture`, `lyapunov_exponent`, `edmd_matrix`, `fit_invariant` |
 | [Lattices with TrackPad](https://msu-beam-dynamics.github.io/Konda.jl/dev/guide/lattices/) | `TaylorMap(ring, beam)`, `transverse_map`, `closed_orbit` |
-| [Plotting](https://msu-beam-dynamics.github.io/Konda.jl/dev/guide/plotting/) | `amplitude_scan`, `phase_portrait`, `tune_diagram`, `working_point_diagram`, `action_angle`, `frequency_map` |
+| [Plotting](https://msu-beam-dynamics.github.io/Konda.jl/dev/guide/plotting/) | `amplitude_scan`, `phase_portrait`, `tune_diagram`, `working_point_diagram`, `action_angle`, `frequency_map`, `orbit_view`, `poincare_section` |
 
 [The method](https://msu-beam-dynamics.github.io/Konda.jl/dev/theory/) explains
 the construction and how the methods relate (square-matrix method, Koopman

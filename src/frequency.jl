@@ -1,18 +1,47 @@
 # Tracking-based reference tools: orbits, NAFF, invariant quality.
 
 """
-    orbit(M, x0, nturns) -> Matrix
+    orbit(M, x0, nturns; bound=nothing) -> Matrix
 
 Iterate the map `M` (any callable, for example a model function or a
 [`TaylorMap`](@ref)) from `x0`. Row `i` of the result is the point after
 `i - 1` turns, so the matrix has `nturns + 1` rows.
+
+With a `bound` (a number, `Inf` included), tracking stops at the first turn
+whose point is not finite or has a coordinate beyond `bound` in absolute value,
+the test of [`survives`](@ref), and that point is left out: an orbit with fewer
+than `nturns + 1` rows was lost after `size(o, 1) - 1` turns. Without a bound
+every turn is kept, and the rows after a loss hold `Inf` or `NaN`.
+
+# Examples
+
+```julia-repl
+julia> f = henon_map(0.205);
+
+julia> size(orbit(f, [0.3, 0.0], 1000; bound=1.0))         # stays
+(1001, 2)
+
+julia> o = orbit(f, [0.66, 0.0], 1000; bound=1.0);
+
+julia> size(o, 1) - 1                                       # lost after 37 turns
+37
+
+julia> maximum(abs, o), maximum(abs, f(o[end, :]))          # the next turn leaves the bound
+(0.9487466838174565, 1.0021535379016082)
+
+julia> count(isnan, orbit(f, [0.66, 0.0], 1000))            # no bound: NaN after the overflow
+1845
+```
 """
-function orbit(M, x0::AbstractVector, nturns::Integer)
+function orbit(M, x0::AbstractVector, nturns::Integer; bound::Union{Nothing,Real}=nothing)
     x = collect(float.(x0))
     out = Matrix{eltype(x)}(undef, nturns + 1, length(x))
     out[1, :] = x
     for i in 1:nturns
         x = M(x)
+        if bound !== nothing && !(all(isfinite, x) && maximum(abs, x) <= bound)
+            return out[1:i, :]                   # lost on turn i: turns 0, …, i - 1
+        end
         out[i+1, :] = x
     end
     return out
