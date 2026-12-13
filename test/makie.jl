@@ -79,4 +79,12 @@ using Makie
     ax = Axis(Figure()[1, 1])
     plot!(ax, PLOT_PS)
     @test ax.ylabel[] == "p₁" && !isempty(ax.scene.plots)
+    ax3 = only(filter(c -> c isa Axis3, plot(PLOT_PS3).figure.content))
+    @test (ax3.xlabel[], ax3.ylabel[], ax3.zlabel[]) == ("x₂", "p₂", "x₁")
+    @test ax3.title[] == "section p₁ = 0"
+    ax3 = Axis3(Figure()[1, 1])
+    plot!(ax3, PLOT_PS3)
+    @test ax3.zlabel[] == "x₁" && !isempty(ax3.scene.plots)
+    @test_throws ArgumentError plot!(ax3, PLOT_PS)
+    @test_throws ArgumentError plot!(ax, PLOT_PS3)
 end

@@ -88,8 +88,9 @@ With one argument `tune_difference(m ⋅ ν)` is the signed distance of a resona
 combination from the nearest integer, that is from the resonance ``\mathbf
 m\cdot\boldsymbol\nu = n``.
 
-NAFF costs ``O(T^2)`` in the number of turns ``T``, and with the Hann window
-its accuracy improves quickly with ``T``. On a regular orbit like this one,
+NAFF costs ``O(T\log T)`` in the number of turns ``T``: an FFT, then a few
+Newton steps of ``O(T)`` each to refine the peak. With the Hann window its
+accuracy improves quickly with ``T``. On a regular orbit like this one,
 NAFF on 64 turns and the Koopman tune averaged over the same 64 turns are both
 accurate to about ``10^{-8}``; the Koopman tune from the starting point alone
 needs no tracking at all:
@@ -121,9 +122,12 @@ fm = frequency_map(F, [[x, 0.0, y, 0.0] for x in -0.3:0.1:0.3, y in 0.05:0.1:0.4
 round.(fm.diffusion; digits = 1)
 ```
 
-`fm.tunes[i, j, :]` are the tunes from the first half of the orbit. Every plane
-must move: a plane at rest, such as ``y = p_y = 0`` here, has no tune, and NAFF
-returns noise for it. [`plot`](@ref plotting-frequency-maps) draws the map over
+`fm.tunes[i, j, :]` are the tunes from the first half of the orbit. A stationary
+plane such as ``y = p_y = 0`` has a `NaN` tune and contributes nothing to
+diffusion. If every plane is stationary, diffusion is undefined (`NaN`).
+Small tune changes within an invariant plane give no information about
+stability transverse to it. Use `lyapunov_exponent` with a transverse
+`direction` to probe that stability. [`plot`](@ref plotting-frequency-maps) draws the map over
 the starting points and in the tune plane, with the resonance lines.
 
 ## Lyapunov exponents

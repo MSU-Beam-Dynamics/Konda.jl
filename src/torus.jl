@@ -399,8 +399,8 @@ julia> torus_error(f, s.torus)                     # the truncation at |máµ¢| â‰
 
 julia> o = orbit(f, z0, 16384); s.torus.tunes - [tune_naff(o, 1), tune_naff(o, 2)]
 2-element Vector{Float64}:
- -6.195726709457006e-10
-  6.241932526407368e-10
+ -6.111305350664509e-10
+  6.224306070556906e-10
 ```
 """
 function invariant_torus(M, guess::InvariantTorus; anchor=nothing, fix_tunes::Bool=false,

@@ -100,7 +100,7 @@ julia> tune(ka, 1, x)                     # amplitude-dependent tune at x
 0.21363140475881565
 
 julia> tune_naff(orbit(f, x, 4096))       # compare with tracking
-0.2136313324747261
+0.21363133248231989
 
 julia> action(ka, 1, x)                   # |w₁|²/2
 0.020924147335437935

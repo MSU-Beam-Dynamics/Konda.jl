@@ -371,14 +371,20 @@ function _layout(v::OrbitView)
 end
 
 function _layout(s::PoincareSection)
-    j = s.plane
+    cs = Konda._section_coordinates(s)
+    names = _coordinate_name.(cs)
     pts = reduce(vcat, s.points)
-    plots = Makie.PlotSpec[S.Scatter(pts[:, 2j-1], pts[:, 2j]; color=_color(:tracking),
+    plots = Makie.PlotSpec[S.Scatter((pts[:, k] for k in cs)...; color=_color(:tracking),
                                      markersize=3, strokewidth=0)]
-    ax = Dict{Symbol,Any}(:xlabel => "x" * _subscript(j), :ylabel => "p" * _subscript(j),
+    ax = Dict{Symbol,Any}(:xlabel => names[1], :ylabel => names[2],
                           :title => "section " * Konda._section_label(s))
-    return FigureLayout(reshape([Panel(ax, plots)], 1, 1), Tuple{Any,String}[], :bottom, nothing,
-                        false)
+    if s.dims == 3
+        ax[:zlabel] = names[3]
+        ax[:aspect] = (1, 1, 1)
+        ax[:protrusions] = (60, 20, 30, 40)
+    end
+    return FigureLayout(reshape([Panel(ax, plots, s.dims == 3)], 1, 1),
+                        Tuple{Any,String}[], :bottom, nothing, false)
 end
 
 # ---------------------------------------------------------------------------
@@ -417,6 +423,7 @@ Makie.convert_arguments(::Type{<:Makie.AbstractPlot}, x::KondaPlot) = _gridspec(
 """
     plot!(ax::Makie.Axis, x; panel=1)
     plot!(ax::Makie.Axis3, v::OrbitView; panel=1)
+    plot!(ax::Makie.Axis3, s::PoincareSection)
 
 Draw one panel of a Konda result into an existing axis: the only panel of a
 `PhasePortrait`, `TuneDiagram`, `ActionAngle` or `PoincareSection`; for an
@@ -432,6 +439,7 @@ fluctuation panel when the axis is still linear.
 """
 function Makie.plot!(ax::Makie.Axis, x::KondaPlot2D; panel=1)
     p = _layout(x).panels[panel...]
+    p.axis3 && throw(ArgumentError("a 3-D section needs an Axis3"))
     for k in (:xlabel, :ylabel)
         haskey(p.axis, k) && isempty(Makie.to_value(getproperty(ax, k))) &&
             setproperty!(ax, k, p.axis[k])
@@ -444,8 +452,9 @@ function Makie.plot!(ax::Makie.Axis, x::KondaPlot2D; panel=1)
     return plot!(ax, p.plots)
 end
 
-function Makie.plot!(ax::Makie.Axis3, v::OrbitView; panel=1)
+function Makie.plot!(ax::Makie.Axis3, v::Union{OrbitView,PoincareSection}; panel=1)
     p = _layout(v).panels[panel]
+    p.axis3 || throw(ArgumentError("use poincare_section(s; dims=3) for an Axis3"))
     # Axis3 labels its axes "x", "y", "z" until told otherwise
     for (k, default) in ((:xlabel, "x"), (:ylabel, "y"), (:zlabel, "z"))
         Makie.to_value(getproperty(ax, k)) == default && setproperty!(ax, k, p.axis[k])

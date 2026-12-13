@@ -25,6 +25,9 @@ const PLOT_OV = orbit_view(PLOT_G4, [[0.1, 0.0, 0.1, 0.0], [0.4, 0.0, 0.4, 0.0]]
 const PLOT_PS = poincare_section(PLOT_G4, [[0.1, 0.0, 0.1, 0.0], [0.2, 0.0, 0.2, 0.0]];
                                  nturns=20_000)
 
+const PLOT_PS3 = poincare_section(PLOT_G4, [0.24, 0., 0.3, 0.]; nturns=20_000,
+                                  plane=2, dims=3, positive=false)
+
 @testset "plot data" begin
     s = PLOT_SCAN
     @test size(s.koopman) == (6, 1) && size(s.points) == (6, 2)
@@ -216,6 +219,19 @@ end
     end
     @test ps.turns[1][1] == 0                                    # the start (p₂ = 0, x₂ > 0)
     @test 40 < length(ps.turns[1]) < 120                         # of the order of 20000 ⋅ 0.01/π
+    # The 3-D display preserves all samples and omits the slab momentum.
+    @test Konda._section_coordinates(poincare_section(ps; dims=3)) == (1, 2, 3)
+    @test Konda._section_coordinates(PLOT_PS3) == (3, 4, 1)
+    projected = poincare_section(PLOT_PS3; dims=2)
+    @test projected.points === PLOT_PS3.points && projected.turns === PLOT_PS3.turns
+    @test !projected.positive && Konda._section_label(projected) == "p₁ = 0"
+    ref = orbit(G, [0.24, 0., 0.3, 0.], 20_000)
+    rows = findall(abs.(ref[:, 2]) .<= 0.01 * maximum(abs, ref[:, 2]))
+    @test only(PLOT_PS3.points) == ref[rows, :] && only(PLOT_PS3.turns) == rows .- 1
+    @test any(<(0), ref[rows, 1]) && any(>(0), ref[rows, 1])
+    @test poincare_section(ref; plane=2, dims=3, positive=false).points == PLOT_PS3.points
+    @test_throws ArgumentError poincare_section(ps; dims=4)
+    @test_throws ArgumentError poincare_section(zeros(2, 6); dims=3)
     # the 4-D McMillan map is integrable: on p₂ = 0 the angular momentum
     # K₂ = x₁p₂ − x₂p₁ gives x₂ = −K₂/p₁, and the section is the curve K₁ = c₁ of
     # (x₁, p₁); the points approach it in proportion to the width of the slab
@@ -232,6 +248,22 @@ end
     R6 = z -> [c[1] * z[1] + s[1] * z[2], -s[1] * z[1] + c[1] * z[2], c[2] * z[3] + s[2] * z[4],
                -s[2] * z[3] + c[2] * z[4], c[3] * z[5] + s[3] * z[6], -s[3] * z[5] + c[3] * z[6]]
     p6 = poincare_section(R6, [0.1, 0.0, 0.2, 0.0, 0.3, 0.0]; nturns=10^6, plane=2, width=0.02)
+    # All requested sections share two passes. Compare with the stored
+    # trajectory and count calls independently of the number of planes.
+    calls = Ref(0)
+    counted(z) = (calls[] += 1; R6(z))
+    z6 = [0.1, 0.0, 0.2, 0.0, 0.3, 0.0]
+    batch = poincare_section(counted, z6; plane=(3, 1, 2), nturns=1000, width=0.02)
+    @test calls[] == 2000
+    @test [s.plane for s in batch] == [3, 1, 2]
+    stored = poincare_section(orbit(R6, z6, 1000); plane=1:3, width=0.02)
+    for s in batch
+        ref = stored[s.plane]
+        @test s.turns == ref.turns && s.points == ref.points && s.scale == ref.scale
+    end
+    @test only(poincare_section(G, starts; plane=[1], nturns=20_000, bound=1.0)).turns == ps.turns
+    @test_throws ArgumentError poincare_section(G, starts; plane=Int[])
+    @test_throws ArgumentError poincare_section(G, starts; plane=1:3)
     @test Konda._section_label(p6) == "p₁ = p₃ = 0, x₁, x₃ > 0"
     P = p6.points[1]
     @test size(P, 1) > 10 && all(abs.(P[:, [2, 6]]) .<= 0.02 .* p6.scale[1, [1, 3]]')

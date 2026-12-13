@@ -68,22 +68,22 @@ julia> z0 = [0.1, 0.0, 0.1, 0.0];
 julia> c = convergence_metric(f, W, z0);
 
 julia> c.metric, c.iteration
-(1.528358571096777e-11, 5)
+(1.528525824696837e-11, 5)
 
 julia> o = orbit(f, z0, 4096);
 
 julia> c.tunes - [tune_naff(o, 1), tune_naff(o, 2)]              # 17 angles
 2-element Vector{Float64}:
- -9.276020895843118e-9
-  5.849451201189737e-9
+ -9.282598245619056e-9
+  5.848679651698774e-9
 
 julia> convergence_metric(f, W, z0; n=33).tunes - [tune_naff(o, 1), tune_naff(o, 2)]
 2-element Vector{Float64}:
- 6.108336059185149e-12
- 1.0557665852672926e-12
+ -4.622968674539152e-13
+  2.7650104428289524e-13
 
 julia> convergence_metric(f, W, [-0.205, 0.0, 0.2, 0.0]).metric   # next to νx + 6νy = 4
-0.18074357058059126
+0.18074357057787516
 ```
 """
 function convergence_metric(M, W::EigenfunctionMap, z0::AbstractVector; n=17,

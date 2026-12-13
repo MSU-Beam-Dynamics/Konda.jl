@@ -47,12 +47,63 @@ function orbit(M, x0::AbstractVector, nturns::Integer; bound::Union{Nothing,Real
     return out
 end
 
-function _spectrum_amplitude(s::AbstractVector{<:Number}, w::Vector{Float64}, ν::Real)
-    acc = zero(ComplexF64)
-    @inbounds for k in eachindex(s)
-        acc += s[k] * w[k] * cis(-2π * ν * (k - 1))
+# Fourier power and its first two derivatives in FFT-bin units, omitting
+# factors 2π from each derivative. Centring time changes only the phase.
+function _peak_moments(x, ν)
+    n = length(x)
+    step = cis(-2π * ν)
+    a = b = c = phase = zero(ComplexF64)
+    @inbounds for k in 0:n-1
+        # Restart periodically to limit drift in the oscillator.
+        phase = k % 64 == 0 ? cis(-2π * ν * k) : phase * step
+        t = (k - (n - 1) / 2) / n
+        z = x[k+1] * phase
+        a += z
+        b += t * z
+        c += t * t * z
     end
-    return abs(acc)
+    return abs2(a), imag(conj(a) * b), abs2(b) - real(conj(a) * c)
+end
+
+function _refine_peak(x, νbest)
+    n = length(x)
+    ν = νbest
+    power = 0.0
+    for _ in 1:8
+        p, slope, curvature = _peak_moments(x, ν)
+        (curvature < 0 && p >= power * (1 - 1e-12)) || break
+        δ = slope / (2π * n * curvature)
+        abs(δ) <= 2eps(Float64) && return ν
+        ν -= δ
+        abs(ν - νbest) <= 1 / n || break
+        power = p
+    end
+    # A flat or overlapping peak can defeat Newton iteration.
+    amplitude(v) = first(_peak_moments(x, v))
+    lo, hi = νbest - 1 / n, νbest + 1 / n
+    φ = (sqrt(5) - 1) / 2
+    c, d = hi - φ * (hi - lo), lo + φ * (hi - lo)
+    fc, fd = amplitude(c), amplitude(d)
+    while hi - lo > 1e-15
+        if fc > fd
+            hi, d, fd = d, c, fc
+            c = hi - φ * (hi - lo)
+            fc = amplitude(c)
+        else
+            lo, c, fc = c, d, fd
+            d = lo + φ * (hi - lo)
+            fd = amplitude(d)
+        end
+    end
+    # Power rounds to a plateau near the maximum. Use its slope once
+    # more to recover the precision lost in comparing nearly equal values.
+    ν = (lo + hi) / 2
+    _, slope, curvature = _peak_moments(x, ν)
+    if curvature < 0
+        δ = slope / (2π * n * curvature)
+        abs(δ) < 1e-5 / n && return ν - δ
+    end
+    return ν
 end
 
 # In-place radix-2 FFT, a[m+1] ← Σₖ a[k+1] exp(-2πi m k / n), for n a power of two.
@@ -111,40 +162,21 @@ fundamental frequency: the maximum of the Hann-windowed (power `window`)
 Fourier amplitude, refined beyond the FFT resolution. A complex signal
 `∝ exp(2πi ν n)` returns `ν` in `(-1/2, 1/2]`; a real signal returns `ν` in
 `[0, 1/2]`. The mean is removed first. The maximum is found by FFT on the grid
-`ν = m/n` and refined by a golden-section search, which evaluates the
-amplitude about 60 times: the cost is about `60 n` sines and cosines for a
-signal of length `n`.
+`ν = m/n` and refined by Newton iteration on the Fourier power, with a golden-section
+fallback. A constant signal has no tune and returns NaN.
 """
 function naff(signal::AbstractVector{<:Number}; window::Integer=2)
     n = length(signal)
     n >= 8 || throw(ArgumentError("signal too short"))
-    s = signal .- sum(signal) / n
-    w = [(sin(π * (k - 0.5) / n))^(2 * window) for k in 1:n]
-    ms = eltype(s) <: Real ? (0:n÷2) : (-(n ÷ 2)+1:n÷2)
-    grid = ms ./ n
-    amp = _dft_amplitudes(ComplexF64.(s .* w))
-    best, νbest = -1.0, 0.0
-    for (m, ν) in zip(ms, grid)
-        a = amp[mod(m, n) + 1]
-        a > best && ((best, νbest) = (a, ν))
-    end
-    # golden-section refinement inside the main lobe
-    lo, hi = νbest - 1 / n, νbest + 1 / n
-    φ = (sqrt(5) - 1) / 2
-    c, d = hi - φ * (hi - lo), lo + φ * (hi - lo)
-    fc, fd = _spectrum_amplitude(s, w, c), _spectrum_amplitude(s, w, d)
-    while hi - lo > 1e-15
-        if fc > fd
-            hi, d, fd = d, c, fc
-            c = hi - φ * (hi - lo)
-            fc = _spectrum_amplitude(s, w, c)
-        else
-            lo, c, fc = c, d, fd
-            d = lo + φ * (hi - lo)
-            fd = _spectrum_amplitude(s, w, d)
-        end
-    end
-    return (lo + hi) / 2
+    all(==(first(signal)), signal) && return NaN
+    μ = sum(signal) / n
+    x = ComplexF64[(v - μ) * sin(π * (k - 0.5) / n)^(2 * window)
+                   for (k, v) in enumerate(signal)]
+    ms = eltype(signal) <: Real ? (0:n÷2) : (-((n - 1) ÷ 2):n÷2)
+    amp = _dft_amplitudes(x)
+    m = argmax(m -> amp[mod(m, n) + 1], ms)
+    ν = _wrap_tune(_refine_peak(x, m / n))
+    return eltype(signal) <: Real ? abs(ν) : ν
 end
 
 """
@@ -168,12 +200,12 @@ julia> o = orbit(henon_map_4d(0.282, 0.6135), [0.1, 0.0, 0.1, 0.0], 4096);
 
 julia> tune_naff(o, 1:2)
 2-element Vector{Float64}:
-  0.28382514409758686
- -0.38658633147234467
+  0.2838251441041643
+ -0.38658633147157323
 ```
 """
 function tune_naff(orbit::AbstractMatrix, plane::Integer=1; window::Integer=2)
-    return naff(complex.(orbit[:, 2plane-1], -orbit[:, 2plane]); window=window)
+    return naff([complex(orbit[i, 2plane-1], -orbit[i, 2plane]) for i in axes(orbit, 1)]; window=window)
 end
 
 function tune_naff(orbit::AbstractMatrix, n::LinearNormalization, plane::Integer=1; window::Integer=2)

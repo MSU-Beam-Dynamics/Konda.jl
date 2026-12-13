@@ -247,6 +247,14 @@ end
 end
 
 @testset "NAFF" begin
+    @test isnan(naff(fill(0.1, 512)))
+    for ν in (0.23456789, -0.4998, 0.4998, -0.31)
+        @test naff(cispi.(2ν .* (0:1024))) ≈ ν atol=1e-12
+    end
+    # At half a bin the rectangular window has positive curvature at the
+    # grid point. Test the fallback before mean subtraction shifts the peak.
+    x = cispi.(2 * 20.5 / 128 .* (0:127))
+    @test Konda._refine_peak(x, 20/128) ≈ 20.5/128 atol=1e-12
     s = [0.7 * cis(2π * 0.23456789 * k) + 0.05 * cis(2π * 0.41 * k) for k in 0:1023]
     @test naff(s) ≈ 0.23456789 atol = 1e-7
     @test naff(real.(s)) ≈ 0.23456789 atol = 1e-6
@@ -422,6 +430,16 @@ end
     @test fm.diffusion[3, 1] < -7                                         # (0, 0.1): regular
     @test all(t -> fm.xlims[1] < t < fm.xlims[2], filter(isfinite, fm.tunes[:, :, 1]))
     @test sprint(show, fm) == "FrequencyMap(20 starting points, $(count(isfinite, fm.diffusion)) kept, 512 turns, 2 plane(s))"
+    # An invariant horizontal plane has no vertical tune.
+    flat = frequency_map(f4, [[0.1, 0., 0., 0.], zeros(4)]; nturns=512)
+    @test isnan(flat.tunes[1, 2]) && isfinite(flat.diffusion[1])
+    @test isnan(flat.diffusion[2]) && all(isnan, flat.tunes[2, :])
+    # Check every requested turn, including an odd last turn and a longer survival tail.
+    step(z) = [z[1] + 1, z[2]]
+    for n in (32, 33, 40)
+        @test isnan(only(frequency_map(step, [zeros(2)]; nturns=min(n, 33),
+                                      survival=n, bound=n-1).diffusion))
+    end
     # a vector of points is no grid; one degree of freedom has no resonance lines
     @test frequency_map(f4, vec(pts); nturns=64).grid === nothing
     f1 = frequency_map(f, [[x, 0.0] for x in 0.1:0.1:0.3]; nturns=1024)

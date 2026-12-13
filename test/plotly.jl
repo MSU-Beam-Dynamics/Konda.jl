@@ -4,7 +4,7 @@ using PlotlyBase
 
 @testset "PlotlyBase extension" begin
     results = (PLOT_SCAN, PLOT_SCANS4[1], PLOT_PP, PLOT_TD, PLOT_WPD, PLOT_WPD1, PLOT_AA,
-               phase_portrait(PLOT_KA, PLOT_ORBITS), PLOT_OV, PLOT_PS)
+               phase_portrait(PLOT_KA, PLOT_ORBITS), PLOT_OV, PLOT_PS, PLOT_PS3)
     for x in results
         p = PlotlyBase.Plot(x)
         @test p isa PlotlyBase.Plot
@@ -74,6 +74,13 @@ using PlotlyBase
     @test t[:x] == reduce(vcat, PLOT_PS.points)[:, 1] && t[:y] == reduce(vcat, PLOT_PS.points)[:, 2]
     @test t[:customdata][1] == [1, 0] && t[:customdata][end] == [2, PLOT_PS.turns[2][end]]
     @test p.layout[:title][:text] == "section p₂ = 0, x₂ > 0"
+    p = PlotlyBase.Plot(PLOT_PS3)
+    t = only(p.data)
+    pts = only(PLOT_PS3.points)
+    @test t[:type] == "scatter3d" && t[:mode] == "markers"
+    @test (t[:x], t[:y], t[:z]) == (pts[:, 3], pts[:, 4], pts[:, 1])
+    @test p.layout[:scene][:zaxis][:title][:text] == "x₁"
+    @test last(t[:customdata]) == [1, last(only(PLOT_PS3.turns))]
     # layout keywords pass through
     @test PlotlyBase.Plot(PLOT_AA; title="orbit").layout[:title] == "orbit"
 end

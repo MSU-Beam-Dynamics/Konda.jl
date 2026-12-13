@@ -204,8 +204,10 @@ turn.
 other degree of freedom ``k`` is at ``p_k = 0`` with ``x_k > 0``, within a slab
 ``|p_k| \le w \max|p_k|`` of relative half-width ``w`` = `width` (0.01 by
 default), and shows them in the plane ``(x_j, p_j)`` of degree of freedom
-``j`` = `plane`. These turns fix all the angles of a torus but one, so a
-regular orbit draws a closed curve, and a chaotic one scatters over an area.
+``j`` = `plane`. The map is sampled at integer turns. A transverse
+cut of a full-dimensional invariant torus gives one or more curves. A finite
+slab thickens these curves, so a band of points alone does not establish chaos.
+Pass `plane=1:2` to get both sections as a vector in one pair of tracking passes.
 The two orbits above, and a chaotic one that survives:
 
 ```@example plotting
@@ -217,10 +219,29 @@ The torus gives the large closed curve. The orbit locked to the resonance gives
 the small loop: it circles the point where the resonant periodic orbit crosses
 the section. The chaotic orbit, with a diffusion of about ``10^{-3}``, fills a
 band around both. The orbits are not stored, so tracking runs to millions of
-turns in little memory; with three degrees of freedom there are two slabs and
-about one turn in ``10^5`` is kept. The points lie within about ``w`` of the
-exact section: on the integrable 4-D McMillan map their distance from it falls
-in proportion to ``w``.
+turns in little memory; with three degrees of freedom there are two slabs.
+For independent circular rotations with uniform phases, the fraction kept is
+``(\arcsin(w)/\pi)^2``, about one turn in ``10^5`` at the default width.
+Resonance locking and coupling can change the sampling density. Check a
+feature by narrowing the slabs and increasing the tracking duration. On the
+integrable 4-D McMillan map the error in the section falls in proportion to ``w``.
+
+### Seeing the third coordinate
+
+For a 4-D map, `dims=3` keeps the other position as the third axis. In
+plane 2 the axes are ``(x_2,p_2,x_1)``. Here we keep both signs of ``x_1``
+to see how branches that cross in projection separate in space.
+
+```@example plotting
+cut = poincare_section(G, [0.24, 0.0, 0.30, 0.0]; nturns=300_000,
+                       plane=2, dims=3, positive=false)
+plot(cut; figure=(size=(640, 500),))
+```
+
+Rotate `PlotlyBase.Plot(cut)` in an interactive viewer and hover for the
+orbit and turn. Use `poincare_section(cut; dims=2)` to project the same
+points without tracking again. The samples trace curves on a regular torus.
+Joining consecutive returns would draw chords across them.
 
 ## Action against angle
 

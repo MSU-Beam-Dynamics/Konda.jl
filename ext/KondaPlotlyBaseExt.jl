@@ -498,23 +498,28 @@ end
 """
     Plot(s::PoincareSection; layout...)
 
-The points of the orbits on the surface of section, in the plane of the degree
-of freedom shown. Hover gives the orbit and the turn of each point.
+The points of the orbits on the surface of section, in two or three dimensions. Hover gives the orbit and the turn of each point.
 """
 function PlotlyBase.Plot(s::PoincareSection; kwargs...)
-    j = _subscript(s.plane)
+    cs = Konda._section_coordinates(s)
+    names = _coordinate_name.(cs)
     pts = reduce(vcat, s.points)
     custom = [[i, t] for (i, ts) in enumerate(s.turns) for t in ts]
-    # WebGL only when SVG would be slow: it is missing in some browsers and exports
-    kind = size(pts, 1) > 20_000 ? "scattergl" : "scatter"
-    traces = GenericTrace[GenericTrace(kind; x=pts[:, 2s.plane-1], y=pts[:, 2s.plane],
-                                       mode="markers", name="section", customdata=custom,
-                                       marker=_markers(_method_color(:tracking); size=3),
-                                       hovertemplate="x$j = %{x:.5g}<br>p$j = %{y:.5g}<br>" *
-                                                     "orbit %{customdata[0]}, turn %{customdata[1]}" *
-                                                     "<extra></extra>")]
-    layout = Layout(xaxis=attr(title=attr(text="x$j")), yaxis=attr(title=attr(text="p$j")),
-                    title=attr(text="section " * Konda._section_label(s)), hovermode="closest")
+    title = attr(text="section " * Konda._section_label(s))
+    axes = [attr(title=attr(text=name)) for name in names]
+    hover = join(("$(name) = %{$(axis):.5g}" for (name, axis) in zip(names, ("x","y","z"))), "<br>")
+    opts = (; x=pts[:, cs[1]], y=pts[:, cs[2]], mode="markers", name="section",
+            customdata=custom, marker=_markers(_method_color(:tracking); size=3),
+            hovertemplate=hover * "<br>orbit %{customdata[0]}, turn %{customdata[1]}<extra></extra>")
+    if s.dims == 3
+        traces = GenericTrace[scatter3d(; opts..., z=pts[:, cs[3]])]
+        layout = Layout(title=title, scene=attr(xaxis=axes[1], yaxis=axes[2], zaxis=axes[3],
+                                               aspectmode="cube"))
+    else
+        kind = size(pts, 1) > 20_000 ? "scattergl" : "scatter"
+        traces = GenericTrace[GenericTrace(kind; opts...)]
+        layout = Layout(xaxis=axes[1], yaxis=axes[2], title=title, hovermode="closest")
+    end
     return _finish(traces, layout; kwargs...)
 end
 
